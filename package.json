@@ -1,0 +1,6 @@
+{
+  "name": "orbit-snap",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ORBIT SNAP — One-tap reflex arcade web game with Vercel + Upstash Redis global leaderboard"
+}

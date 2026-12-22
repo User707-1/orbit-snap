@@ -1,0 +1,2333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070913" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="ORBIT SNAP — A fast-paced one-tap reflex arcade web game with Endless, Timed Blitz (30s/1m/2m), Daily Challenge, and Global Leaderboard." />
+  <meta property="og:title" content="ORBIT SNAP — Reflex Arcade" />
+  <meta property="og:description" content="Tap inside the glowing arc, hit Perfect combos, trigger 2x Fever Overdrive, and climb the global leaderboard." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23070b18'/><circle cx='32' cy='32' r='20' fill='none' stroke='%2322d3ee' stroke-width='6'/><circle cx='52' cy='32' r='6' fill='%23fbbf24'/></svg>" />
+  <title>ORBIT SNAP — Reflex Arcade</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    input {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #070913;
+      color: #f8fafc;
+      touch-action: manipulation;
+    }
+    .safe-top {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    .glass-panel {
+      background: rgba(13, 17, 34, 0.86);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.62);
+    }
+    .glass-pill {
+      background: rgba(15, 23, 42, 0.7);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 22px rgba(56, 189, 248, 0.45); }
+      50% { transform: scale(1.03); box-shadow: 0 0 36px rgba(56, 189, 248, 0.75); }
+    }
+    .btn-pulse {
+      animation: pulseGlow 2.2s ease-in-out infinite;
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.93) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .toast-anim {
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .thin-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="h-dvh w-screen overflow-hidden flex flex-col relative">
+
+  <!-- Full-viewport Game Canvas Container -->
+  <div id="canvasWrap" class="absolute inset-0 w-full h-full">
+    <canvas id="gameCanvas" class="block w-full h-full cursor-pointer"></canvas>
+  </div>
+
+  <!-- Top HUD Bar -->
+  <header class="relative z-20 w-full px-3 sm:px-5 safe-top flex items-center justify-between gap-2 pointer-events-none">
+    <!-- Left: Brand + Mode Badge -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div class="glass-pill rounded-xl px-2.5 sm:px-3 py-1.5 flex items-center gap-2">
+        <span id="brandDot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]"></span>
+        <span class="font-black tracking-wider text-[11px] sm:text-sm text-white">ORBIT SNAP</span>
+      </div>
+      <div id="modeBadge" class="hidden md:flex glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold tracking-wide uppercase text-cyan-300">
+        ENDLESS
+      </div>
+    </div>
+
+    <!-- Center: Live Timer, Streak, Speed & Fever Pill (visible during play) -->
+    <div id="liveStatsBar" class="hidden items-center gap-1.5 sm:gap-2 pointer-events-none flex-wrap justify-center">
+      <div id="timerPill" class="hidden glass-pill rounded-full px-2.5 sm:px-3 py-1 items-center gap-1 border border-cyan-400/30">
+        <span class="text-xs">⏱</span>
+        <span id="hudTimer" class="text-xs sm:text-sm font-black text-white tabular-nums">0:30</span>
+      </div>
+      <div class="glass-pill rounded-full px-2.5 py-1 flex items-center gap-1">
+        <span class="text-xs">🔥</span>
+        <span id="hudStreak" class="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">0</span>
+      </div>
+      <div class="glass-pill rounded-full px-2.5 py-1 flex items-center gap-1" title="Current Orbit Speed">
+        <span class="text-[11px]">⚡</span>
+        <span id="hudSpeed" class="text-xs font-extrabold text-cyan-300 tabular-nums">1.0x</span>
+      </div>
+      <div class="hidden sm:flex glass-pill rounded-full px-2.5 py-1 items-center gap-2">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">FEVER</span>
+        <div class="w-14 md:w-20 h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="feverFill" class="h-full w-0 bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-amber-300 transition-all duration-150"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Controls -->
+    <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      <div class="glass-pill rounded-xl px-2 sm:px-2.5 py-1.5 text-xs font-bold text-slate-200 flex items-center gap-1" title="Best Score">
+        <span class="text-amber-400">★</span>
+        <span id="hudBest" class="tabular-nums">0</span>
+      </div>
+      <button id="leaderboardBtn" type="button" class="glass-pill hover:bg-white/10 active:scale-95 transition rounded-xl p-2 text-amber-300" aria-label="Open Leaderboard" title="Leaderboard">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 21h8m-4-4v4m-5-9a5 5 0 0010 0V4H7v8zm10-6h2a2 2 0 012 2v1a3 3 0 01-3 3h-1M7 6H5a2 2 0 00-2 2v1a3 3 0 003 3h1"/>
+        </svg>
+      </button>
+      <button id="badgesBtn" type="button" class="glass-pill hover:bg-white/10 active:scale-95 transition rounded-xl p-2 text-fuchsia-300" aria-label="Achievements" title="Achievements">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15l-3.5 2 1-4L6 10l4.2-.4L12 6l1.8 3.6L18 10l-3.5 3 1 4z"/>
+          <circle cx="12" cy="12" r="9"/>
+        </svg>
+      </button>
+      <button id="themeBtn" type="button" class="glass-pill hover:bg-white/10 active:scale-95 transition rounded-xl p-2 text-slate-200" aria-label="Change Theme" title="Themes">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.2 0-1.1.9-2 2-2h2.3A3.7 3.7 0 0021 11.8C21 6.9 17 3 12 3z"/>
+          <circle cx="7.5" cy="10.5" r="1" fill="currentColor"/>
+          <circle cx="10.5" cy="7.5" r="1" fill="currentColor"/>
+          <circle cx="14.5" cy="7.5" r="1" fill="currentColor"/>
+        </svg>
+      </button>
+      <button id="muteBtn" type="button" class="glass-pill hover:bg-white/10 active:scale-95 transition rounded-xl p-2 text-slate-200" aria-label="Toggle Sound" title="Toggle Sound (M)">
+        <svg id="iconSoundOn" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+        </svg>
+        <svg id="iconSoundOff" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"/>
+        </svg>
+      </button>
+      <button id="pauseBtn" type="button" class="hidden glass-pill hover:bg-white/10 active:scale-95 transition rounded-xl p-2 text-slate-200" aria-label="Pause Game" title="Pause (P)">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10 4H6v16h4V4zM18 4h-4v16h4V4z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Start Screen Overlay -->
+  <div id="startOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/35">
+    <div class="glass-panel animate-pop w-full max-w-sm rounded-3xl p-5 sm:p-6 text-center max-h-[88dvh] overflow-y-auto thin-scroll">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-[11px] font-bold tracking-widest uppercase mb-2.5">
+        <span>⚡</span> ONE-TAP REFLEX ARCADE
+      </div>
+      <h1 class="text-4xl sm:text-5xl font-black tracking-tight text-white mb-1.5">
+        ORBIT <span id="titleAccent" class="text-cyan-400">SNAP</span>
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-300 mb-4 leading-relaxed">
+        Tap or press <kbd class="px-1.5 py-0.5 rounded bg-white/10 text-white font-bold text-[11px]">SPACE</kbd> inside the glowing arc. Higher scores crank up the <span class="text-cyan-300 font-bold">orbit speed</span>!
+      </p>
+
+      <!-- Player Name Input -->
+      <div class="mb-3.5 flex items-center gap-2 bg-slate-900/80 border border-white/10 rounded-2xl px-3 py-2">
+        <span class="text-[11px] font-bold text-slate-400 shrink-0">PLAYER</span>
+        <input id="playerNameInput" type="text" maxlength="16" placeholder="Enter your tag..." class="w-full bg-transparent text-sm font-extrabold text-white placeholder-slate-500 focus:outline-none text-right" />
+      </div>
+
+      <!-- Mode Switcher (Endless / Timed / Daily) -->
+      <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-white/10 mb-3">
+        <button id="modeEndlessBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition bg-cyan-500 text-slate-950 shadow-lg">
+          ∞ ENDLESS
+        </button>
+        <button id="modeTimedBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition text-slate-300 hover:text-white">
+          ⏱ TIMED
+        </button>
+        <button id="modeDailyBtn" type="button" class="py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition text-slate-300 hover:text-white">
+          📅 DAILY <span id="dailyTag" class="opacity-75"></span>
+        </button>
+      </div>
+
+      <!-- Timed Duration Picker (30s / 1m / 2m) -->
+      <div id="timedDurationWrap" class="hidden mb-3">
+        <div class="grid grid-cols-3 gap-1.5 mb-2">
+          <button id="dur30Btn" type="button" data-sec="30" class="dur-btn py-2 rounded-xl text-xs font-black border transition bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200">
+            30 SEC
+          </button>
+          <button id="dur60Btn" type="button" data-sec="60" class="dur-btn py-2 rounded-xl text-xs font-black border transition bg-white/5 border-white/10 text-slate-300 hover:bg-white/10">
+            1 MIN
+          </button>
+          <button id="dur120Btn" type="button" data-sec="120" class="dur-btn py-2 rounded-xl text-xs font-black border transition bg-white/5 border-white/10 text-slate-300 hover:bg-white/10">
+            2 MIN
+          </button>
+        </div>
+        <div class="text-[11px] text-fuchsia-200/90 bg-fuchsia-500/10 border border-fuchsia-400/25 rounded-xl px-3 py-1.5">
+          Race the clock! Misses reset your streak &amp; cost <strong>-2s</strong> instead of ending the run.
+        </div>
+      </div>
+
+      <div id="dailyHint" class="hidden mb-3 text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3 py-2">
+        Today's seeded 25-snap gauntlet. Same exact pattern for everyone — beat it &amp; claim #1!
+      </div>
+
+      <!-- Start CTA -->
+      <button id="startBtn" type="button" class="btn-pulse w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 active:scale-[0.98] transition font-black text-slate-950 text-base tracking-wide">
+        PLAY NOW
+      </button>
+
+      <!-- Quick Footer Row -->
+      <div class="mt-3.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 font-semibold">
+        <span>Best (<span id="startBestLabel">Endless</span>): <strong id="startBestCurrent" class="text-white tabular-nums">0</strong></span>
+        <button id="startLeaderboardBtn" type="button" class="text-amber-300 hover:text-amber-200 font-extrabold flex items-center gap-1 transition">
+          <span>🏆</span> LEADERBOARD
+        </button>
+      </div>
+      <span id="startBestEndless" class="hidden">0</span>
+      <span id="startBestDaily" class="hidden">0</span>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="pauseOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-xs rounded-3xl p-6 text-center">
+      <h2 class="text-2xl font-black text-white mb-1">PAUSED</h2>
+      <p class="text-xs text-slate-400 mb-5">Take a breather — your streak is safe.</p>
+      <div class="flex flex-col gap-2.5">
+        <button id="resumeBtn" type="button" class="w-full py-3 rounded-2xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 transition font-extrabold text-slate-950 text-sm">
+          RESUME (P)
+        </button>
+        <button id="restartFromPauseBtn" type="button" class="w-full py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-95 transition font-bold text-white text-sm">
+          RESTART RUN
+        </button>
+        <button id="menuFromPauseBtn" type="button" class="w-full py-2.5 rounded-2xl bg-transparent hover:bg-white/5 transition font-semibold text-slate-400 hover:text-white text-xs">
+          BACK TO MENU
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over / Time's Up / Daily Clear Overlay -->
+  <div id="gameOverOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-sm rounded-3xl p-5 sm:p-6 text-center max-h-[90dvh] overflow-y-auto thin-scroll">
+      <div id="goStatusPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-300 text-[11px] font-extrabold tracking-wider uppercase mb-2">
+        MISSED BY 4°
+      </div>
+
+      <div class="flex items-center justify-center gap-3 my-1">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">SCORE</div>
+          <div id="goScore" class="text-5xl font-black text-white tabular-nums leading-none">0</div>
+        </div>
+        <div id="goRankBadge" class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 text-slate-950 font-black text-2xl flex items-center justify-center shadow-lg">
+          A
+        </div>
+      </div>
+
+      <div id="goNewBest" class="hidden text-xs font-extrabold text-amber-300 tracking-wide mt-1">
+        🏆 NEW PERSONAL BEST!
+      </div>
+      <div id="goBoardRank" class="text-[11px] font-bold text-cyan-300 mt-1 mb-2">
+        Ranked #1 on Endless Leaderboard
+      </div>
+
+      <!-- Run Stats Grid -->
+      <div class="grid grid-cols-4 gap-1.5 my-3">
+        <div class="rounded-2xl bg-white/5 border border-white/10 py-2 px-1">
+          <div class="text-[9px] font-bold uppercase text-slate-400">SNAPS</div>
+          <div id="goSnaps" class="text-base font-black text-white tabular-nums">0</div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 py-2 px-1">
+          <div class="text-[9px] font-bold uppercase text-slate-400">PERFECT</div>
+          <div id="goPerfects" class="text-base font-black text-amber-300 tabular-nums">0</div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 py-2 px-1">
+          <div class="text-[9px] font-bold uppercase text-slate-400">MAX 🔥</div>
+          <div id="goMaxStreak" class="text-base font-black text-cyan-300 tabular-nums">0</div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 py-2 px-1">
+          <div class="text-[9px] font-bold uppercase text-slate-400">PEAK ⚡</div>
+          <div id="goPeakSpeed" class="text-base font-black text-fuchsia-300 tabular-nums">1.0x</div>
+        </div>
+      </div>
+
+      <!-- Viral Emoji Run Strip -->
+      <div class="rounded-2xl bg-slate-900/80 border border-white/10 px-3 py-2 mb-3.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">RUN PATTERN</div>
+        <div id="goEmojiStrip" class="text-base tracking-widest break-all leading-snug">🟩🟨🟩💥</div>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex flex-col gap-2">
+        <button id="playAgainBtn" type="button" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 active:scale-[0.98] transition font-black text-slate-950 text-sm tracking-wide">
+          PLAY AGAIN (SPACE)
+        </button>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="shareBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-95 transition font-bold text-white text-[11px] flex items-center justify-center gap-1">
+            <span>📋</span> SHARE
+          </button>
+          <button id="goLeaderboardBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 active:scale-95 transition font-bold text-amber-300 text-[11px] flex items-center justify-center gap-1">
+            <span>🏆</span> BOARD
+          </button>
+          <button id="goMenuBtn" type="button" class="py-2.5 px-2 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-95 transition font-bold text-slate-300 text-[11px]">
+            MODES
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaderboard Modal -->
+  <div id="leaderboardModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-md rounded-3xl p-5 flex flex-col max-h-[88dvh]">
+      <div class="flex items-center justify-between mb-3">
+        <div id="lbTitleTrigger" class="flex items-center gap-2 cursor-pointer" title="Leaderboard">
+          <span class="text-lg">🏆</span>
+          <div>
+            <h3 class="font-black text-base text-white tracking-wide leading-tight">LEADERBOARD</h3>
+            <div id="lbSyncStatus" class="text-[10px] font-semibold text-slate-400">Best score per player</div>
+          </div>
+        </div>
+        <button id="closeLeaderboardBtn" type="button" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close Leaderboard">
+          ✕
+        </button>
+      </div>
+
+      <!-- Category Tabs -->
+      <div id="lbTabs" class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-900/90 border border-white/10 mb-3">
+        <button type="button" data-cat="endless" class="lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition">Endless</button>
+        <button type="button" data-cat="timed_30" class="lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition">30s</button>
+        <button type="button" data-cat="timed_60" class="lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition">1m</button>
+        <button type="button" data-cat="timed_120" class="lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition">2m</button>
+        <button type="button" data-cat="daily" class="lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition">Daily</button>
+      </div>
+
+      <!-- Rows -->
+      <div id="lbList" class="flex-1 overflow-y-auto thin-scroll space-y-1.5 pr-1 min-h-[210px]"></div>
+
+      <!-- Player Tag Quick Edit Footer -->
+      <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-1 bg-slate-900/80 border border-white/10 rounded-xl px-2.5 py-1.5">
+          <span class="text-[10px] font-bold text-slate-400 uppercase shrink-0">YOUR TAG</span>
+          <input id="lbNameInput" type="text" maxlength="16" class="w-full bg-transparent text-xs font-extrabold text-white focus:outline-none text-right" />
+        </div>
+        <button id="lbSaveNameBtn" type="button" class="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs transition shrink-0">
+          SAVE
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Reset Modal (Hidden — unlocked via 5x tap on Leaderboard title or Ctrl+Shift+A + Owner PIN) -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-xs rounded-3xl p-5 text-center">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-1.5">
+          <span>🔐</span>
+          <h3 class="font-black text-sm text-white tracking-wide">ADMIN CONTROLS</h3>
+        </div>
+        <button id="closeAdminBtn" type="button" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close Admin">
+          ✕
+        </button>
+      </div>
+
+      <!-- PIN Gate -->
+      <div id="adminPinGate">
+        <p class="text-xs text-slate-400 mb-3">Enter your owner PIN to reset leaderboards.</p>
+        <input id="adminPinInput" type="password" inputmode="numeric" maxlength="16" placeholder="Enter Admin PIN" class="w-full mb-2.5 px-3 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-center text-sm font-black tracking-widest text-white focus:outline-none focus:border-cyan-400" />
+        <div id="adminPinError" class="hidden text-[11px] font-bold text-rose-400 mb-2">Incorrect PIN. Try again.</div>
+        <button id="adminUnlockBtn" type="button" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs tracking-wide transition">
+          UNLOCK ADMIN
+        </button>
+      </div>
+
+      <!-- Unlocked Actions -->
+      <div id="adminActions" class="hidden flex-col gap-2">
+        <p class="text-[11px] text-emerald-300 font-bold mb-1">✓ Owner verified</p>
+        <button id="adminResetCurrentBtn" type="button" class="w-full py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-extrabold text-xs transition">
+          RESET CURRENT TAB
+        </button>
+        <button id="adminResetAllBtn" type="button" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs transition">
+          RESET ALL LEADERBOARDS
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievements Modal -->
+  <div id="badgesModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-sm rounded-3xl p-5 flex flex-col max-h-[85dvh]">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">🏅</span>
+          <h3 class="font-black text-base text-white tracking-wide">ACHIEVEMENTS</h3>
+        </div>
+        <button id="closeBadgesBtn" type="button" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close Achievements">
+          ✕
+        </button>
+      </div>
+      <div id="badgesProgress" class="text-[11px] font-bold text-slate-400 mb-3">0 / 6 Unlocked</div>
+      <div id="badgesList" class="flex-1 overflow-y-auto thin-scroll space-y-2 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Theme Picker Modal -->
+  <div id="themeModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass-panel animate-pop w-full max-w-xs rounded-3xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-black text-base text-white tracking-wide">VISUAL THEME</h3>
+        <button id="closeThemeBtn" type="button" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close Theme Picker">
+          ✕
+        </button>
+      </div>
+      <div id="themeList" class="grid grid-cols-1 gap-2.5"></div>
+    </div>
+  </div>
+
+  <!-- Bottom Tap Hint / Fever Banner -->
+  <footer class="relative z-10 mt-auto safe-bottom px-4 flex justify-center pointer-events-none">
+    <div id="bottomHint" class="glass-pill rounded-full px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-300 tracking-wide text-center">
+      Tap anywhere or press <span class="text-white font-bold">SPACE</span> to snap
+    </div>
+  </footer>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast-anim opacity-0 translate-y-3 pointer-events-none fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-emerald-500 text-slate-950 font-extrabold text-xs shadow-xl whitespace-nowrap">
+    Copied to clipboard!
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Fallback local PIN only used when running offline without Vercel /api/leaderboard.
+      // On Vercel, set ADMIN_PIN in Project Settings -> Environment Variables (never exposed to users!).
+      const LOCAL_FALLBACK_PIN = '2468';
+
+      // ==========================================
+      // THEMES
+      // ==========================================
+      const THEMES = {
+        cyber: {
+          id: 'cyber',
+          name: 'Cyber Pulse',
+          desc: 'Electric cyan & neon magenta',
+          bgTop: '#070b18',
+          bgBottom: '#0f172a',
+          track: 'rgba(148, 163, 184, 0.16)',
+          arc: '#22d3ee',
+          perfect: '#fbbf24',
+          orb: '#ffffff',
+          orbGlow: '#38bdf8',
+          fever: '#e879f9',
+          bonus: '#f472b6',
+          accentHex: '#22d3ee',
+          swatch: 'linear-gradient(135deg, #22d3ee, #e879f9)'
+        },
+        solar: {
+          id: 'solar',
+          name: 'Solar Flare',
+          desc: 'Molten gold & crimson heat',
+          bgTop: '#160908',
+          bgBottom: '#25100c',
+          track: 'rgba(251, 146, 60, 0.16)',
+          arc: '#fb923c',
+          perfect: '#fef08a',
+          orb: '#ffffff',
+          orbGlow: '#f97316',
+          fever: '#f43f5e',
+          bonus: '#fde047',
+          accentHex: '#fb923c',
+          swatch: 'linear-gradient(135deg, #fb923c, #f43f5e)'
+        },
+        matrix: {
+          id: 'matrix',
+          name: 'Emerald Matrix',
+          desc: 'Laser mint & hyper lime',
+          bgTop: '#04120d',
+          bgBottom: '#082218',
+          track: 'rgba(52, 211, 153, 0.15)',
+          arc: '#34d399',
+          perfect: '#bef264',
+          orb: '#ffffff',
+          orbGlow: '#10b981',
+          fever: '#2dd4bf',
+          bonus: '#a3e635',
+          accentHex: '#34d399',
+          swatch: 'linear-gradient(135deg, #34d399, #bef264)'
+        },
+        sakura: {
+          id: 'sakura',
+          name: 'Sakura Vapor',
+          desc: 'Pastel pink & ultraviolet',
+          bgTop: '#14081c',
+          bgBottom: '#230d2e',
+          track: 'rgba(244, 114, 182, 0.16)',
+          arc: '#f472b6',
+          perfect: '#fde047',
+          orb: '#ffffff',
+          orbGlow: '#c084fc',
+          fever: '#38bdf8',
+          bonus: '#67e8f9',
+          accentHex: '#f472b6',
+          swatch: 'linear-gradient(135deg, #f472b6, #a855f7)'
+        }
+      };
+
+      // ==========================================
+      // ACHIEVEMENTS
+      // ==========================================
+      const ACHIEVEMENTS = [
+        { id: 'first_10', icon: '🎯', title: 'Warming Up', desc: 'Land 10 snaps in a single run' },
+        { id: 'perf_5', icon: '✨', title: 'Laser Focus', desc: 'Hit 5 Perfect snaps in a row' },
+        { id: 'fever_on', icon: '⚡', title: 'Overdrive', desc: 'Activate 2x Fever Mode' },
+        { id: 'speed_2x', icon: '🚀', title: 'Speed Demon', desc: 'Reach 2.0x orbit speed' },
+        { id: 'score_500', icon: '🔥', title: 'High Voltage', desc: 'Score 500+ points in one run' },
+        { id: 'daily_win', icon: '👑', title: 'Daily Champion', desc: 'Clear all 25 Daily Gauntlet snaps' }
+      ];
+
+      function createEmptyLeaderboards() {
+        return {
+          endless: [],
+          timed_30: [],
+          timed_60: [],
+          timed_120: [],
+          daily: []
+        };
+      }
+
+      // ==========================================
+      // SAFE STORAGE & HAPTICS
+      // ==========================================
+      function loadStorage(key, fallback) {
+        try {
+          const val = localStorage.getItem(key);
+          return val !== null ? JSON.parse(val) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      function saveStorage(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) {
+          // Ignore storage restrictions
+        }
+      }
+      function haptic(pattern) {
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(pattern);
+          }
+        } catch (e) {
+          // Ignore unsupported haptics
+        }
+      }
+
+      // ==========================================
+      // DAILY SEEDED PRNG
+      // ==========================================
+      function getDailyInfo() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        const key = `${y}-${m}-${d}`;
+        const tag = `#${m}${d}`;
+        let seed = 0;
+        for (let i = 0; i < key.length; i++) {
+          seed = ((seed << 5) - seed + key.charCodeAt(i)) | 0;
+        }
+        return { key, tag, seed: Math.abs(seed) || 1337 };
+      }
+
+      function mulberry32(a) {
+        return function () {
+          let t = (a += 0x6d2b79f5);
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // ==========================================
+      // PROCEDURAL WEB AUDIO SYNTH
+      // ==========================================
+      const AudioFX = {
+        ctx: null,
+        muted: loadStorage('orbitSnap_muted', false),
+        scale: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51],
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playHit(streak, isPerfect, isFever) {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const noteIdx = Math.min(streak % this.scale.length, this.scale.length - 1);
+          const octaveBoost = streak >= 8 ? 1.25 : 1.0;
+          const freq = this.scale[noteIdx] * octaveBoost;
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = isPerfect ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * (isPerfect ? 1.04 : 1.01), now + 0.14);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(isPerfect ? 0.24 : 0.17, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (isPerfect ? 0.28 : 0.18));
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+
+          if (isPerfect || isFever) {
+            const osc2 = this.ctx.createOscillator();
+            const gain2 = this.ctx.createGain();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(freq * 1.5, now + 0.02);
+            gain2.gain.setValueAtTime(0.001, now + 0.02);
+            gain2.gain.linearRampToValueAtTime(0.14, now + 0.04);
+            gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            osc2.connect(gain2);
+            gain2.connect(this.ctx.destination);
+            osc2.start(now + 0.02);
+            osc2.stop(now + 0.34);
+          }
+        },
+        playFeverStart() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            const t = now + idx * 0.045;
+            osc.frequency.setValueAtTime(f, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.09, t + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.34);
+          });
+        },
+        playTick() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.07);
+        },
+        playMiss() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(210, now);
+          osc.frequency.exponentialRampToValueAtTime(55, now + 0.32);
+
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.36);
+        },
+        playWin() {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            const t = now + idx * 0.07;
+            osc.frequency.setValueAtTime(f, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.18, t + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.45);
+          });
+        }
+      };
+
+      // ==========================================
+      // DOM ELEMENTS
+      // ==========================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const canvasWrap = document.getElementById('canvasWrap');
+
+      const startOverlay = document.getElementById('startOverlay');
+      const pauseOverlay = document.getElementById('pauseOverlay');
+      const gameOverOverlay = document.getElementById('gameOverOverlay');
+      const themeModal = document.getElementById('themeModal');
+      const leaderboardModal = document.getElementById('leaderboardModal');
+      const adminModal = document.getElementById('adminModal');
+      const badgesModal = document.getElementById('badgesModal');
+
+      const liveStatsBar = document.getElementById('liveStatsBar');
+      const timerPill = document.getElementById('timerPill');
+      const hudTimer = document.getElementById('hudTimer');
+      const hudStreak = document.getElementById('hudStreak');
+      const hudSpeed = document.getElementById('hudSpeed');
+      const feverFill = document.getElementById('feverFill');
+      const hudBest = document.getElementById('hudBest');
+      const modeBadge = document.getElementById('modeBadge');
+      const bottomHint = document.getElementById('bottomHint');
+
+      const playerNameInput = document.getElementById('playerNameInput');
+      const startBtn = document.getElementById('startBtn');
+      const modeEndlessBtn = document.getElementById('modeEndlessBtn');
+      const modeTimedBtn = document.getElementById('modeTimedBtn');
+      const modeDailyBtn = document.getElementById('modeDailyBtn');
+      const timedDurationWrap = document.getElementById('timedDurationWrap');
+      const durButtons = Array.from(document.querySelectorAll('.dur-btn'));
+      const dailyTag = document.getElementById('dailyTag');
+      const dailyHint = document.getElementById('dailyHint');
+      const startBestLabel = document.getElementById('startBestLabel');
+      const startBestCurrent = document.getElementById('startBestCurrent');
+      const startBestEndless = document.getElementById('startBestEndless');
+      const startBestDaily = document.getElementById('startBestDaily');
+      const startLeaderboardBtn = document.getElementById('startLeaderboardBtn');
+
+      const pauseBtn = document.getElementById('pauseBtn');
+      const resumeBtn = document.getElementById('resumeBtn');
+      const restartFromPauseBtn = document.getElementById('restartFromPauseBtn');
+      const menuFromPauseBtn = document.getElementById('menuFromPauseBtn');
+
+      const muteBtn = document.getElementById('muteBtn');
+      const iconSoundOn = document.getElementById('iconSoundOn');
+      const iconSoundOff = document.getElementById('iconSoundOff');
+
+      const themeBtn = document.getElementById('themeBtn');
+      const closeThemeBtn = document.getElementById('closeThemeBtn');
+      const themeList = document.getElementById('themeList');
+      const brandDot = document.getElementById('brandDot');
+      const titleAccent = document.getElementById('titleAccent');
+
+      const leaderboardBtn = document.getElementById('leaderboardBtn');
+      const lbTitleTrigger = document.getElementById('lbTitleTrigger');
+      const lbSyncStatus = document.getElementById('lbSyncStatus');
+      const closeLeaderboardBtn = document.getElementById('closeLeaderboardBtn');
+      const lbTabs = Array.from(document.querySelectorAll('.lb-tab'));
+      const lbList = document.getElementById('lbList');
+      const lbNameInput = document.getElementById('lbNameInput');
+      const lbSaveNameBtn = document.getElementById('lbSaveNameBtn');
+
+      const closeAdminBtn = document.getElementById('closeAdminBtn');
+      const adminPinGate = document.getElementById('adminPinGate');
+      const adminPinInput = document.getElementById('adminPinInput');
+      const adminPinError = document.getElementById('adminPinError');
+      const adminUnlockBtn = document.getElementById('adminUnlockBtn');
+      const adminActions = document.getElementById('adminActions');
+      const adminResetCurrentBtn = document.getElementById('adminResetCurrentBtn');
+      const adminResetAllBtn = document.getElementById('adminResetAllBtn');
+
+      const badgesBtn = document.getElementById('badgesBtn');
+      const closeBadgesBtn = document.getElementById('closeBadgesBtn');
+      const badgesProgress = document.getElementById('badgesProgress');
+      const badgesList = document.getElementById('badgesList');
+
+      const goStatusPill = document.getElementById('goStatusPill');
+      const goScore = document.getElementById('goScore');
+      const goRankBadge = document.getElementById('goRankBadge');
+      const goNewBest = document.getElementById('goNewBest');
+      const goBoardRank = document.getElementById('goBoardRank');
+      const goSnaps = document.getElementById('goSnaps');
+      const goPerfects = document.getElementById('goPerfects');
+      const goMaxStreak = document.getElementById('goMaxStreak');
+      const goPeakSpeed = document.getElementById('goPeakSpeed');
+      const goEmojiStrip = document.getElementById('goEmojiStrip');
+      const playAgainBtn = document.getElementById('playAgainBtn');
+      const shareBtn = document.getElementById('shareBtn');
+      const goLeaderboardBtn = document.getElementById('goLeaderboardBtn');
+      const goMenuBtn = document.getElementById('goMenuBtn');
+      const toastEl = document.getElementById('toast');
+
+      // ==========================================
+      // GAME STATE & DEDUPED LEADERBOARD
+      // ==========================================
+      const DAILY_TARGET_COUNT = 25;
+      const BASE_ORB_SPEED = 2.25;
+      const dailyInfo = getDailyInfo();
+      dailyTag.textContent = dailyInfo.tag;
+
+      let currentThemeId = loadStorage('orbitSnap_theme', 'cyber');
+      if (!THEMES[currentThemeId]) currentThemeId = 'cyber';
+      let theme = THEMES[currentThemeId];
+
+      let playerName = loadStorage('orbitSnap_playerName', 'You');
+      if (!playerName || typeof playerName !== 'string') playerName = 'You';
+      playerNameInput.value = playerName;
+      lbNameInput.value = playerName;
+
+      let bestScores = loadStorage('orbitSnap_bestScores_v3', {
+        endless: 0,
+        timed_30: 0,
+        timed_60: 0,
+        timed_120: 0
+      });
+      let bestDailyMap = loadStorage('orbitSnap_bestDailyMap_v3', {});
+      let bestDaily = bestDailyMap[dailyInfo.key] || 0;
+
+      function dedupeRows(rows) {
+        const bestByPlayer = new Map();
+        (rows || []).forEach((r) => {
+          if (!r || typeof r.score !== 'number') return;
+          const key = String(r.name || 'You').trim().toLowerCase();
+          const prev = bestByPlayer.get(key);
+          if (!prev || r.score > prev.score || (r.score === prev.score && (r.snaps || 0) > (prev.snaps || 0))) {
+            bestByPlayer.set(key, {
+              name: String(r.name || 'You').trim().slice(0, 16),
+              score: r.score,
+              snaps: r.snaps || 0,
+              maxStreak: r.maxStreak || 0
+            });
+          }
+        });
+        return Array.from(bestByPlayer.values()).sort((a, b) => b.score - a.score || b.snaps - a.snaps);
+      }
+
+      let leaderboards = loadStorage('orbitSnap_leaderboards_v3', null);
+      if (!leaderboards || typeof leaderboards !== 'object') {
+        leaderboards = createEmptyLeaderboards();
+        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+      } else {
+        Object.keys(createEmptyLeaderboards()).forEach((cat) => {
+          leaderboards[cat] = dedupeRows(Array.isArray(leaderboards[cat]) ? leaderboards[cat] : []);
+        });
+      }
+
+      let unlockedBadges = loadStorage('orbitSnap_badges_v1', {});
+      let activeLbCategory = 'endless';
+      let adminTapCount = 0;
+      let adminTapTimer = null;
+      let verifiedAdminPin = '';
+      let globalApiConnected = false;
+
+      let state = {
+        phase: 'menu',
+        mode: 'endless',
+        timedDuration: 30,
+        timeLeft: 30,
+        lastTickSec: -1,
+        rng: Math.random,
+        score: 0,
+        snaps: 0,
+        perfects: 0,
+        perfectStreak: 0,
+        streak: 0,
+        maxStreak: 0,
+        fever: 0,
+        feverActive: false,
+        feverTimer: 0,
+        orbAngle: -Math.PI / 2,
+        orbDir: 1,
+        orbSpeed: BASE_ORB_SPEED,
+        peakSpeedMult: 1.0,
+        targetAngle: Math.PI / 2,
+        targetHalfSpan: 0.42,
+        perfectHalfSpan: 0.11,
+        targetDriftSpeed: 0,
+        hasBonus: false,
+        bonusOffset: 0,
+        beatBestThisRun: false,
+        startingBest: 0,
+        trail: [],
+        particles: [],
+        ripples: [],
+        popups: [],
+        shake: 0,
+        hitStop: 0,
+        ringPulse: 0,
+        bgFlash: 0,
+        missFlash: 0,
+        emojiHistory: [],
+        lastMissDeg: 0,
+        dailyCleared: false,
+        timeUpFinished: false,
+        gameOverTime: 0
+      };
+
+      let width = 800;
+      let height = 600;
+      let cx = 400;
+      let cy = 300;
+      let ringRadius = 150;
+      let rafId = null;
+      let lastFrameTime = 0;
+      let toastTimer = null;
+
+      // ==========================================
+      // UTILS
+      // ==========================================
+      function normalizeAngle(a) {
+        const twoPi = Math.PI * 2;
+        return ((a % twoPi) + twoPi) % twoPi;
+      }
+
+      function shortestAngleDiff(a, b) {
+        let diff = normalizeAngle(a - b);
+        if (diff > Math.PI) diff -= Math.PI * 2;
+        return diff;
+      }
+
+      function getCurrentCategoryKey() {
+        if (state.mode === 'timed') return `timed_${state.timedDuration}`;
+        return state.mode;
+      }
+
+      function getCategoryDisplayName(cat) {
+        if (cat === 'endless') return 'Endless';
+        if (cat === 'timed_30') return '30 Sec Blitz';
+        if (cat === 'timed_60') return '1 Min Blitz';
+        if (cat === 'timed_120') return '2 Min Blitz';
+        if (cat === 'daily') return `Daily ${dailyInfo.tag}`;
+        return 'Endless';
+      }
+
+      function formatClock(sec) {
+        const clamped = Math.max(0, sec);
+        if (clamped < 10) return clamped.toFixed(1) + 's';
+        const m = Math.floor(clamped / 60);
+        const s = Math.floor(clamped % 60);
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function escapeHTML(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function computeOrbSpeed(score, snaps, isFever) {
+        const scoreBoost = Math.sqrt(Math.max(0, score)) * 0.088;
+        const snapBoost = snaps * 0.045;
+        const raw = Math.min(6.45, BASE_ORB_SPEED + scoreBoost + snapBoost);
+        return isFever ? Math.min(6.95, raw * 1.1) : raw;
+      }
+
+      // ==========================================
+      // GLOBAL VERCEL API SYNC (AUTO-FALLBACK TO LOCAL)
+      // ==========================================
+      function canUseGlobalApi() {
+        try {
+          const proto = window.location.protocol;
+          const host = window.location.hostname || '';
+          return (proto === 'https:' || proto === 'http:') && host !== '' && !host.includes('googleusercontent');
+        } catch (e) {
+          return false;
+        }
+      }
+
+      async function fetchGlobalCategory(cat) {
+        if (!canUseGlobalApi()) return;
+        try {
+          const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(cat)}`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && Array.isArray(data.entries)) {
+            globalApiConnected = true;
+            leaderboards[cat] = dedupeRows(data.entries).slice(0, 50);
+            saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+            if (!leaderboardModal.classList.contains('hidden') && activeLbCategory === cat) {
+              renderLeaderboard(cat);
+            }
+          }
+        } catch (e) {
+          // Graceful fallback to local leaderboard
+        }
+      }
+
+      async function submitGlobalScore(cat, entry) {
+        if (!canUseGlobalApi()) return null;
+        try {
+          const res = await fetch('/api/leaderboard', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ category: cat, ...entry })
+          });
+          if (!res.ok) return null;
+          const data = await res.json();
+          if (data && data.ok) {
+            globalApiConnected = true;
+            if (Array.isArray(data.entries)) {
+              leaderboards[cat] = dedupeRows(data.entries).slice(0, 50);
+              saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+            }
+            return data;
+          }
+        } catch (e) {
+          // Graceful fallback to local leaderboard
+        }
+        return null;
+      }
+
+      async function verifyAdminPinRemote(pin) {
+        if (!canUseGlobalApi()) {
+          return { mode: 'local', ok: pin === LOCAL_FALLBACK_PIN };
+        }
+        try {
+          const res = await fetch('/api/leaderboard', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin },
+            body: JSON.stringify({ action: 'verify_pin' })
+          });
+          if (res.status === 404 || res.status === 405) {
+            return { mode: 'local', ok: pin === LOCAL_FALLBACK_PIN };
+          }
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.ok) {
+            globalApiConnected = true;
+            return { mode: 'global', ok: true };
+          }
+          return { mode: 'global', ok: false };
+        } catch (e) {
+          return { mode: 'local', ok: pin === LOCAL_FALLBACK_PIN };
+        }
+      }
+
+      async function resetGlobalBoard(cat, pin) {
+        if (!canUseGlobalApi()) return false;
+        try {
+          const q = cat ? `?category=${encodeURIComponent(cat)}` : '?all=1';
+          const res = await fetch(`/api/leaderboard${q}`, {
+            method: 'DELETE',
+            headers: { 'x-admin-pin': pin }
+          });
+          return res.ok;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      // ==========================================
+      // UI HELPERS & ACHIEVEMENTS
+      // ==========================================
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0', 'translate-y-3');
+        toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100', 'translate-y-0');
+          toastEl.classList.add('opacity-0', 'translate-y-3');
+        }, 2200);
+      }
+
+      function unlockBadge(id) {
+        if (unlockedBadges[id]) return;
+        const badge = ACHIEVEMENTS.find((a) => a.id === id);
+        if (!badge) return;
+        unlockedBadges[id] = true;
+        saveStorage('orbitSnap_badges_v1', unlockedBadges);
+        showToast(`${badge.icon} Achievement Unlocked: ${badge.title}`);
+      }
+
+      function renderBadges() {
+        const count = ACHIEVEMENTS.filter((a) => unlockedBadges[a.id]).length;
+        badgesProgress.textContent = `${count} / ${ACHIEVEMENTS.length} Unlocked`;
+        badgesList.innerHTML = '';
+        ACHIEVEMENTS.forEach((a) => {
+          const isUnlocked = Boolean(unlockedBadges[a.id]);
+          const row = document.createElement('div');
+          row.className = `flex items-center gap-3 p-3 rounded-2xl border ${
+            isUnlocked
+              ? 'bg-fuchsia-500/15 border-fuchsia-400/40'
+              : 'bg-white/5 border-white/10 opacity-60'
+          }`;
+          row.innerHTML = `
+            <span class="w-10 h-10 rounded-xl bg-slate-900/80 flex items-center justify-center text-xl shrink-0">${a.icon}</span>
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-extrabold text-white flex items-center justify-between gap-2">
+                <span>${a.title}</span>
+                ${isUnlocked ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black">UNLOCKED</span>' : '<span class="text-[9px] text-slate-400 font-bold">LOCKED</span>'}
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${a.desc}</div>
+            </div>
+          `;
+          badgesList.appendChild(row);
+        });
+      }
+
+      function updatePlayerName(newVal) {
+        const cleaned = (newVal || '').trim().slice(0, 16) || 'You';
+        playerName = cleaned;
+        playerNameInput.value = playerName;
+        lbNameInput.value = playerName;
+        saveStorage('orbitSnap_playerName', playerName);
+      }
+
+      function updateMuteUI() {
+        iconSoundOn.classList.toggle('hidden', AudioFX.muted);
+        iconSoundOff.classList.toggle('hidden', !AudioFX.muted);
+      }
+
+      function updateBestUI() {
+        const cat = getCurrentCategoryKey();
+        const curBest = cat === 'daily' ? bestDaily : (bestScores[cat] || 0);
+        startBestLabel.textContent = getCategoryDisplayName(cat);
+        startBestCurrent.textContent = curBest.toLocaleString();
+        startBestEndless.textContent = (bestScores.endless || 0).toLocaleString();
+        startBestDaily.textContent = bestDaily.toLocaleString();
+        hudBest.textContent = curBest.toLocaleString();
+      }
+
+      function applyTheme(id) {
+        if (!THEMES[id]) return;
+        currentThemeId = id;
+        theme = THEMES[id];
+        saveStorage('orbitSnap_theme', id);
+        brandDot.style.backgroundColor = theme.accentHex;
+        brandDot.style.boxShadow = `0 0 12px ${theme.accentHex}`;
+        titleAccent.style.color = theme.accentHex;
+        renderThemeList();
+        draw(0);
+      }
+
+      function renderThemeList() {
+        themeList.innerHTML = '';
+        Object.values(THEMES).forEach((t) => {
+          const active = t.id === currentThemeId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `w-full flex items-center gap-3 p-2.5 rounded-2xl border transition text-left ${
+            active
+              ? 'bg-white/15 border-cyan-400/70 shadow-lg'
+              : 'bg-white/5 border-white/10 hover:bg-white/10'
+          }`;
+          btn.innerHTML = `
+            <span class="w-9 h-9 rounded-xl shrink-0 border border-white/20" style="background:${t.swatch}"></span>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-extrabold text-white flex items-center justify-between">
+                <span>${t.name}</span>
+                ${active ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950 font-black">ACTIVE</span>' : ''}
+              </div>
+              <div class="text-[11px] text-slate-400 truncate">${t.desc}</div>
+            </div>
+          `;
+          btn.addEventListener('click', () => {
+            applyTheme(t.id);
+            showToast(`Theme: ${t.name}`);
+          });
+          themeList.appendChild(btn);
+        });
+      }
+
+      // ==========================================
+      // LEADERBOARD LOGIC (1 BEST ENTRY PER PLAYER)
+      // ==========================================
+      function recordLocalLeaderboardEntry(cat, entry) {
+        if (!leaderboards[cat]) leaderboards[cat] = [];
+        const targetKey = entry.name.trim().toLowerCase();
+        const existingIdx = leaderboards[cat].findIndex((r) => r.name.trim().toLowerCase() === targetKey);
+
+        let improved = false;
+        if (existingIdx >= 0) {
+          const prev = leaderboards[cat][existingIdx];
+          if (entry.score > prev.score || (entry.score === prev.score && entry.snaps > prev.snaps)) {
+            leaderboards[cat][existingIdx] = entry;
+            improved = true;
+          }
+        } else {
+          leaderboards[cat].push(entry);
+          improved = true;
+        }
+
+        leaderboards[cat] = dedupeRows(leaderboards[cat]).slice(0, 50);
+        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+
+        const rankIdx = leaderboards[cat].findIndex((r) => r.name.trim().toLowerCase() === targetKey);
+        return {
+          rank: rankIdx >= 0 ? rankIdx + 1 : null,
+          bestScore: rankIdx >= 0 ? leaderboards[cat][rankIdx].score : entry.score,
+          improved
+        };
+      }
+
+      function renderLeaderboard(cat) {
+        activeLbCategory = cat || activeLbCategory || 'endless';
+        lbSyncStatus.textContent = globalApiConnected
+          ? '🌐 Global Live Board • Best per player'
+          : 'Best score per player';
+
+        lbTabs.forEach((tab) => {
+          const isAct = tab.dataset.cat === activeLbCategory;
+          tab.className = `lb-tab py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+            isAct
+              ? 'bg-amber-400 text-slate-950 shadow'
+              : 'text-slate-400 hover:text-white'
+          }`;
+        });
+
+        const rows = (leaderboards[activeLbCategory] || []).slice(0, 25);
+        lbList.innerHTML = '';
+
+        if (rows.length === 0) {
+          lbList.innerHTML = `
+            <div class="flex flex-col items-center justify-center text-center py-10 px-4 rounded-2xl bg-white/5 border border-white/10">
+              <div class="text-2xl mb-1.5">🏆</div>
+              <div class="text-xs font-extrabold text-white">No scores on ${getCategoryDisplayName(activeLbCategory)} yet</div>
+              <div class="text-[11px] text-slate-400 mt-1">Play a run to set the first record on this board!</div>
+            </div>
+          `;
+          return;
+        }
+
+        const myKey = playerName.trim().toLowerCase();
+        rows.forEach((row, idx) => {
+          const rank = idx + 1;
+          const isMe = row.name.trim().toLowerCase() === myKey;
+          const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+          const div = document.createElement('div');
+          div.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
+            isMe
+              ? 'bg-cyan-500/15 border-cyan-400/45'
+              : 'bg-white/5 border-white/10'
+          }`;
+          div.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-7 text-center font-black text-xs ${rank <= 3 ? 'text-base' : 'text-slate-400'}">${medal}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-white truncate flex items-center gap-1.5">
+                  <span>${escapeHTML(row.name)}</span>
+                  ${isMe ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950 font-black">YOU</span>' : ''}
+                </div>
+                <div class="text-[10px] text-slate-400 font-semibold">${row.snaps} snaps • 🔥 ${row.maxStreak}</div>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-black tabular-nums ${isMe ? 'text-cyan-300' : 'text-amber-300'}">${row.score.toLocaleString()}</div>
+            </div>
+          `;
+          lbList.appendChild(div);
+        });
+      }
+
+      function openLeaderboard(cat) {
+        if (state.phase === 'playing') pauseGame();
+        lbNameInput.value = playerName;
+        const targetCat = cat || getCurrentCategoryKey();
+        renderLeaderboard(targetCat);
+        leaderboardModal.classList.remove('hidden');
+        fetchGlobalCategory(targetCat);
+      }
+
+      function openAdminModal() {
+        verifiedAdminPin = '';
+        adminPinInput.value = '';
+        adminPinError.classList.add('hidden');
+        adminPinGate.classList.remove('hidden');
+        adminActions.classList.add('hidden');
+        adminActions.classList.remove('flex');
+        adminResetCurrentBtn.textContent = `RESET ${getCategoryDisplayName(activeLbCategory).toUpperCase()}`;
+        adminModal.classList.remove('hidden');
+        setTimeout(() => adminPinInput.focus(), 60);
+      }
+
+      function setTimedDuration(sec) {
+        state.timedDuration = sec;
+        durButtons.forEach((btn) => {
+          const active = Number(btn.dataset.sec) === sec;
+          btn.className = `dur-btn py-2 rounded-xl text-xs font-black border transition ${
+            active
+              ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200 shadow'
+              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+          }`;
+        });
+        if (state.mode === 'timed') {
+          modeBadge.textContent = sec === 30 ? '30s BLITZ' : sec === 60 ? '1m BLITZ' : '2m BLITZ';
+        }
+        updateBestUI();
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        const isEndless = mode === 'endless';
+        const isTimed = mode === 'timed';
+        const isDaily = mode === 'daily';
+
+        modeEndlessBtn.className = `py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition ${
+          isEndless ? 'bg-cyan-500 text-slate-950 shadow-lg' : 'text-slate-300 hover:text-white'
+        }`;
+        modeTimedBtn.className = `py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition ${
+          isTimed ? 'bg-fuchsia-400 text-slate-950 shadow-lg' : 'text-slate-300 hover:text-white'
+        }`;
+        modeDailyBtn.className = `py-2 px-2 rounded-xl text-[11px] font-extrabold tracking-wide transition ${
+          isDaily ? 'bg-amber-400 text-slate-950 shadow-lg' : 'text-slate-300 hover:text-white'
+        }`;
+
+        timedDurationWrap.classList.toggle('hidden', !isTimed);
+        dailyHint.classList.toggle('hidden', !isDaily);
+
+        if (isEndless) {
+          modeBadge.textContent = 'ENDLESS';
+          modeBadge.className = 'hidden md:flex glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold tracking-wide uppercase text-cyan-300';
+        } else if (isTimed) {
+          modeBadge.textContent = state.timedDuration === 30 ? '30s BLITZ' : state.timedDuration === 60 ? '1m BLITZ' : '2m BLITZ';
+          modeBadge.className = 'hidden md:flex glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold tracking-wide uppercase text-fuchsia-300';
+        } else {
+          modeBadge.textContent = `DAILY ${dailyInfo.tag}`;
+          modeBadge.className = 'hidden md:flex glass-pill rounded-xl px-2.5 py-1.5 text-[11px] font-bold tracking-wide uppercase text-amber-300';
+        }
+        updateBestUI();
+      }
+
+      // ==========================================
+      // GAMEPLAY LOGIC
+      // ==========================================
+      function spawnNextTarget() {
+        const rand = state.rng;
+        const minStep = Math.PI * 0.55;
+        const maxStep = Math.PI * 1.48;
+        const step = minStep + rand() * (maxStep - minStep);
+        state.targetAngle = normalizeAngle(state.orbAngle + state.orbDir * step);
+
+        const lvl = state.snaps;
+        const baseSpan = Math.max(0.22, 0.44 - lvl * 0.0048 - Math.min(0.08, state.score * 0.00003));
+        state.targetHalfSpan = state.feverActive ? Math.min(0.46, baseSpan * 1.28) : baseSpan;
+        state.perfectHalfSpan = Math.max(0.08, 0.115 - lvl * 0.0006);
+
+        state.orbSpeed = computeOrbSpeed(state.score, state.snaps, state.feverActive);
+        const speedMult = state.orbSpeed / BASE_ORB_SPEED;
+        if (speedMult > state.peakSpeedMult) state.peakSpeedMult = speedMult;
+        if (speedMult >= 2.0) unlockBadge('speed_2x');
+
+        if ((lvl >= 10 || state.score >= 250) && rand() < Math.min(0.68, 0.25 + lvl * 0.015)) {
+          const driftDir = rand() < 0.5 ? 1 : -1;
+          state.targetDriftSpeed = driftDir * (0.35 + Math.min(0.95, lvl * 0.025 + state.score * 0.0002));
+        } else {
+          state.targetDriftSpeed = 0;
+        }
+
+        state.hasBonus = lvl > 0 && lvl % 4 === 0;
+        state.bonusOffset = (rand() < 0.5 ? 1 : -1) * (state.perfectHalfSpan * 0.45);
+      }
+
+      function addParticles(x, y, color, count, speedMult = 1) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = (60 + Math.random() * 220) * speedMult;
+          state.particles.push({
+            x,
+            y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            life: 1,
+            decay: 1.4 + Math.random() * 1.2,
+            size: 2.2 + Math.random() * 4,
+            color
+          });
+        }
+      }
+
+      function addPopup(text, x, y, color, size = 20) {
+        state.popups.push({
+          text,
+          x,
+          y,
+          vy: -58,
+          life: 1,
+          color,
+          size
+        });
+      }
+
+      function addRipple(color, maxScale = 1.45, lineWidth = 5) {
+        state.ripples.push({
+          radius: ringRadius,
+          maxRadius: ringRadius * maxScale,
+          life: 1,
+          color,
+          lineWidth
+        });
+      }
+
+      function startGame() {
+        updatePlayerName(playerNameInput.value);
+        AudioFX.init();
+        const cat = getCurrentCategoryKey();
+        state.phase = 'playing';
+        state.rng = state.mode === 'daily' ? mulberry32(dailyInfo.seed) : Math.random;
+        state.score = 0;
+        state.snaps = 0;
+        state.perfects = 0;
+        state.perfectStreak = 0;
+        state.streak = 0;
+        state.maxStreak = 0;
+        state.fever = 0;
+        state.feverActive = false;
+        state.feverTimer = 0;
+        state.timeLeft = state.timedDuration;
+        state.lastTickSec = -1;
+        state.orbAngle = -Math.PI / 2;
+        state.orbDir = 1;
+        state.orbSpeed = BASE_ORB_SPEED;
+        state.peakSpeedMult = 1.0;
+        state.beatBestThisRun = false;
+        state.startingBest = cat === 'daily' ? bestDaily : (bestScores[cat] || 0);
+        state.trail = [];
+        state.particles = [];
+        state.ripples = [];
+        state.popups = [];
+        state.shake = 0;
+        state.hitStop = 0;
+        state.ringPulse = 0;
+        state.bgFlash = 0;
+        state.missFlash = 0;
+        state.emojiHistory = [];
+        state.dailyCleared = false;
+        state.timeUpFinished = false;
+
+        spawnNextTarget();
+
+        startOverlay.classList.add('hidden');
+        pauseOverlay.classList.add('hidden');
+        gameOverOverlay.classList.add('hidden');
+        themeModal.classList.add('hidden');
+        leaderboardModal.classList.add('hidden');
+        adminModal.classList.add('hidden');
+        badgesModal.classList.add('hidden');
+        liveStatsBar.classList.remove('hidden');
+        liveStatsBar.classList.add('flex');
+        pauseBtn.classList.remove('hidden');
+
+        if (state.mode === 'timed') {
+          timerPill.classList.remove('hidden');
+          timerPill.classList.add('flex');
+        } else {
+          timerPill.classList.add('hidden');
+          timerPill.classList.remove('flex');
+        }
+
+        updateLiveHUD();
+      }
+
+      function updateLiveHUD() {
+        hudStreak.textContent = state.streak;
+        const speedMult = state.orbSpeed / BASE_ORB_SPEED;
+        hudSpeed.textContent = `${speedMult.toFixed(1)}x`;
+        hudSpeed.className = `text-xs font-extrabold tabular-nums ${
+          speedMult >= 2.2 ? 'text-rose-400' : speedMult >= 1.6 ? 'text-amber-300' : 'text-cyan-300'
+        }`;
+        feverFill.style.width = `${Math.min(100, Math.round(state.fever))}%`;
+
+        if (state.mode === 'timed') {
+          hudTimer.textContent = formatClock(state.timeLeft);
+          const lowTime = state.timeLeft <= 10;
+          hudTimer.className = `text-xs sm:text-sm font-black tabular-nums ${lowTime ? 'text-rose-400' : 'text-white'}`;
+        }
+
+        if (state.feverActive) {
+          bottomHint.innerHTML = `<span class="text-fuchsia-300 font-black tracking-widest">⚡ FEVER OVERDRIVE • 2X SCORE (${state.feverTimer.toFixed(1)}s)</span>`;
+        } else if (state.mode === 'daily') {
+          bottomHint.innerHTML = `Daily Gauntlet: <span class="text-amber-300 font-extrabold">${state.snaps} / ${DAILY_TARGET_COUNT}</span> snaps • Speed <span class="text-cyan-300 font-bold">${speedMult.toFixed(1)}x</span>`;
+        } else if (state.mode === 'timed') {
+          bottomHint.innerHTML = `Blitz Mode: Misses cost <span class="text-rose-300 font-bold">-2s</span> • Speed <span class="text-cyan-300 font-bold">${speedMult.toFixed(1)}x</span>`;
+        } else {
+          bottomHint.innerHTML = `Tap anywhere or press <span class="text-white font-bold">SPACE</span> • Speed <span class="text-cyan-300 font-bold">${speedMult.toFixed(1)}x</span>`;
+        }
+      }
+
+      function handleSnap() {
+        if (state.phase !== 'playing') return;
+        AudioFX.init();
+
+        const diff = Math.abs(shortestAngleDiff(state.orbAngle, state.targetAngle));
+        const orbX = cx + Math.cos(state.orbAngle) * ringRadius;
+        const orbY = cy + Math.sin(state.orbAngle) * ringRadius;
+
+        if (diff <= state.targetHalfSpan) {
+          const isPerfect = diff <= state.perfectHalfSpan;
+          state.snaps += 1;
+          state.streak += 1;
+          if (state.streak > state.maxStreak) state.maxStreak = state.streak;
+
+          const streakMult = 1 + Math.floor(state.streak / 5) * 0.5;
+          const feverMult = state.feverActive ? 2 : 1;
+          let pts = Math.round((isPerfect ? 25 : 10) * streakMult * feverMult);
+
+          if (isPerfect) {
+            state.perfects += 1;
+            state.perfectStreak += 1;
+            state.hitStop = 0.04;
+            state.shake = 7;
+            state.ringPulse = 1;
+            state.bgFlash = 0.25;
+            haptic([18, 20, 22]);
+            addParticles(orbX, orbY, theme.perfect, 34, 1.25);
+            addRipple(theme.perfect, 1.48, 6);
+            addPopup(`PERFECT! +${pts}`, orbX, orbY - 18, theme.perfect, 21);
+            state.emojiHistory.push(state.feverActive ? '🟪' : '🟨');
+            if (state.perfectStreak >= 5) unlockBadge('perf_5');
+          } else {
+            state.perfectStreak = 0;
+            state.shake = 3.5;
+            state.ringPulse = 0.55;
+            haptic(14);
+            addParticles(orbX, orbY, state.feverActive ? theme.fever : theme.arc, 18, 0.9);
+            addRipple(state.feverActive ? theme.fever : theme.arc, 1.28, 3.5);
+            addPopup(`+${pts}`, orbX, orbY - 14, '#ffffff', 17);
+            state.emojiHistory.push(state.feverActive ? '🟪' : '🟩');
+          }
+
+          if (state.hasBonus && diff <= state.perfectHalfSpan * 1.4) {
+            const bonusPts = 50 * feverMult;
+            pts += bonusPts;
+            addParticles(orbX, orbY, theme.bonus, 20, 1.3);
+            addPopup(`💎 +${bonusPts}`, cx, cy - ringRadius * 0.42, theme.bonus, 18);
+          }
+
+          const prevSpeedTier = Math.floor((state.orbSpeed / BASE_ORB_SPEED) * 2);
+          state.score += pts;
+
+          if (state.startingBest > 0 && !state.beatBestThisRun && state.score > state.startingBest) {
+            state.beatBestThisRun = true;
+            addPopup('🏆 NEW BEST!', cx, cy - ringRadius * 0.65, '#fbbf24', 20);
+          }
+
+          if (state.snaps >= 10) unlockBadge('first_10');
+          if (state.score >= 500) unlockBadge('score_500');
+
+          if (!state.feverActive) {
+            state.fever = Math.min(100, state.fever + (isPerfect ? 26 : 11));
+            if (state.fever >= 100) {
+              state.feverActive = true;
+              state.feverTimer = 6.0;
+              state.bgFlash = 0.45;
+              state.shake = 10;
+              haptic([25, 30, 35]);
+              addRipple(theme.fever, 1.7, 8);
+              addPopup('⚡ FEVER 2X!', cx, cy - 42, theme.fever, 26);
+              AudioFX.playFeverStart();
+              unlockBadge('fever_on');
+            }
+          }
+
+          AudioFX.playHit(state.streak, isPerfect, state.feverActive);
+
+          if (state.mode === 'daily' && state.snaps >= DAILY_TARGET_COUNT) {
+            state.dailyCleared = true;
+            unlockBadge('daily_win');
+            AudioFX.playWin();
+            haptic([30, 40, 60]);
+            addParticles(cx, cy, theme.perfect, 70, 1.6);
+            addRipple(theme.perfect, 1.85, 8);
+            triggerGameOver('daily_clear');
+            return;
+          }
+
+          state.orbDir *= -1;
+          spawnNextTarget();
+
+          const newSpeedTier = Math.floor((state.orbSpeed / BASE_ORB_SPEED) * 2);
+          if (newSpeedTier > prevSpeedTier && !state.feverActive) {
+            const multStr = (state.orbSpeed / BASE_ORB_SPEED).toFixed(1);
+            addPopup(`⚡ SPEED ${multStr}x!`, cx, cy + ringRadius * 0.52, '#38bdf8', 16);
+          }
+
+          updateLiveHUD();
+        } else {
+          const missRad = Math.max(0, diff - state.targetHalfSpan);
+          state.lastMissDeg = Math.max(1, Math.round((missRad * 180) / Math.PI));
+          state.perfectStreak = 0;
+          state.shake = 14;
+          state.missFlash = 0.45;
+          haptic([45, 30, 45]);
+          addParticles(orbX, orbY, '#fb7185', 32, 1.3);
+          addRipple('#fb7185', 1.45, 5);
+          AudioFX.playMiss();
+
+          if (state.mode === 'timed') {
+            state.streak = 0;
+            state.fever = Math.max(0, state.fever - 25);
+            state.timeLeft = Math.max(0, state.timeLeft - 2.0);
+            state.emojiHistory.push('🟥');
+            addPopup('-2.0s MISS!', orbX, orbY - 16, '#fb7185', 19);
+            updateLiveHUD();
+            if (state.timeLeft <= 0) {
+              state.timeUpFinished = true;
+              triggerGameOver('time_up');
+            }
+          } else {
+            state.emojiHistory.push('💥');
+            triggerGameOver('miss');
+          }
+        }
+      }
+
+      function computeRank(score, clearedDaily) {
+        if (clearedDaily || score >= 1400) return { label: 'S+', cls: 'from-fuchsia-400 via-amber-300 to-cyan-300' };
+        if (score >= 800) return { label: 'S', cls: 'from-amber-300 to-orange-500' };
+        if (score >= 400) return { label: 'A', cls: 'from-cyan-300 to-blue-500' };
+        if (score >= 180) return { label: 'B', cls: 'from-emerald-300 to-teal-500' };
+        return { label: 'C', cls: 'from-slate-300 to-slate-500' };
+      }
+
+      function triggerGameOver(reason) {
+        state.phase = 'gameover';
+        state.gameOverTime = performance.now();
+        pauseBtn.classList.add('hidden');
+        liveStatsBar.classList.add('hidden');
+        liveStatsBar.classList.remove('flex');
+
+        const cat = getCurrentCategoryKey();
+        let isNewBest = false;
+
+        if (cat === 'daily') {
+          if (state.score > bestDaily) {
+            bestDaily = state.score;
+            bestDailyMap[dailyInfo.key] = bestDaily;
+            saveStorage('orbitSnap_bestDailyMap_v3', bestDailyMap);
+            isNewBest = true;
+          }
+        } else {
+          if (state.score > (bestScores[cat] || 0)) {
+            bestScores[cat] = state.score;
+            saveStorage('orbitSnap_bestScores_v3', bestScores);
+            isNewBest = true;
+          }
+        }
+        updateBestUI();
+
+        const runEntry = {
+          name: playerName,
+          score: state.score,
+          snaps: state.snaps,
+          maxStreak: state.maxStreak
+        };
+
+        let boardInfo = null;
+        if (state.score > 0) {
+          boardInfo = recordLocalLeaderboardEntry(cat, runEntry);
+          // Sync with global Vercel API in the background and refresh rank text if connected
+          submitGlobalScore(cat, runEntry).then((remote) => {
+            if (remote && remote.rank && state.phase === 'gameover') {
+              goBoardRank.textContent = remote.improved
+                ? `🌐 Global #${remote.rank} on ${getCategoryDisplayName(cat)} Board (Best updated!)`
+                : `🌐 Global #${remote.rank} on ${getCategoryDisplayName(cat)} Board (Your best: ${remote.bestScore.toLocaleString()})`;
+              goBoardRank.classList.remove('hidden');
+            }
+          });
+        }
+
+        if (reason === 'daily_clear') {
+          goStatusPill.textContent = `🏆 DAILY ${dailyInfo.tag} CLEARED!`;
+          goStatusPill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold tracking-wider uppercase mb-2';
+        } else if (reason === 'time_up') {
+          goStatusPill.textContent = `⏱ TIME'S UP • ${getCategoryDisplayName(cat).toUpperCase()}`;
+          goStatusPill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-300 text-[11px] font-extrabold tracking-wider uppercase mb-2';
+        } else {
+          goStatusPill.textContent = `MISSED BY ${state.lastMissDeg}°`;
+          goStatusPill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-300 text-[11px] font-extrabold tracking-wider uppercase mb-2';
+        }
+
+        const rank = computeRank(state.score, reason === 'daily_clear');
+        goScore.textContent = state.score.toLocaleString();
+        goRankBadge.textContent = rank.label;
+        goRankBadge.className = `w-14 h-14 rounded-2xl bg-gradient-to-br ${rank.cls} text-slate-950 font-black text-2xl flex items-center justify-center shadow-lg`;
+
+        goNewBest.classList.toggle('hidden', !isNewBest || state.score === 0);
+        if (boardInfo && boardInfo.rank !== null) {
+          goBoardRank.textContent = boardInfo.improved
+            ? `🏆 #${boardInfo.rank} on ${getCategoryDisplayName(cat)} Board (Best updated!)`
+            : `🏆 #${boardInfo.rank} on ${getCategoryDisplayName(cat)} Board (Your best: ${boardInfo.bestScore.toLocaleString()})`;
+          goBoardRank.classList.remove('hidden');
+        } else {
+          goBoardRank.classList.add('hidden');
+        }
+
+        goSnaps.textContent = state.mode === 'daily' ? `${state.snaps}/${DAILY_TARGET_COUNT}` : state.snaps;
+        goPerfects.textContent = state.perfects;
+        goMaxStreak.textContent = state.maxStreak;
+        goPeakSpeed.textContent = `${state.peakSpeedMult.toFixed(1)}x`;
+
+        const strip = state.emojiHistory.slice(-14).join('');
+        goEmojiStrip.textContent = strip || '💥';
+
+        setTimeout(() => {
+          if (state.phase === 'gameover') {
+            gameOverOverlay.classList.remove('hidden');
+          }
+        }, 280);
+      }
+
+      function pauseGame() {
+        if (state.phase !== 'playing') return;
+        state.phase = 'paused';
+        pauseOverlay.classList.remove('hidden');
+      }
+
+      function resumeGame() {
+        if (state.phase !== 'paused') return;
+        state.phase = 'playing';
+        lastFrameTime = performance.now();
+        pauseOverlay.classList.add('hidden');
+      }
+
+      function returnToMenu() {
+        state.phase = 'menu';
+        pauseOverlay.classList.add('hidden');
+        gameOverOverlay.classList.add('hidden');
+        pauseBtn.classList.add('hidden');
+        liveStatsBar.classList.add('hidden');
+        liveStatsBar.classList.remove('flex');
+        startOverlay.classList.remove('hidden');
+        bottomHint.innerHTML = `Tap anywhere or press <span class="text-white font-bold">SPACE</span> to snap`;
+        updateBestUI();
+      }
+
+      function copyShareCard() {
+        const cat = getCurrentCategoryKey();
+        const modeLabel = getCategoryDisplayName(cat);
+        const rank = computeRank(state.score, state.dailyCleared).label;
+        const strip = state.emojiHistory.slice(-12).join('') || '💥';
+        const text = `⚡ ORBIT SNAP (${modeLabel})\nPlayer: ${playerName}\nScore: ${state.score.toLocaleString()} | Rank: ${rank} | Peak Speed: ${state.peakSpeedMult.toFixed(1)}x\nSnaps: ${state.snaps} | Perfects: ${state.perfects} | Max 🔥: ${state.maxStreak}\n${strip}`;
+
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast('Score card copied! Challenge a friend 🔥');
+          } catch (err) {
+            showToast('Could not copy automatically.');
+          }
+          document.body.removeChild(ta);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(() => showToast('Score card copied! Challenge a friend 🔥'))
+            .catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      }
+
+      // ==========================================
+      // CANVAS RESIZING & RENDERING
+      // ==========================================
+      function resizeCanvas() {
+        const rect = canvasWrap.getBoundingClientRect();
+        width = Math.max(280, rect.width);
+        height = Math.max(320, rect.height);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        cx = width / 2;
+        cy = height / 2 + 8;
+        ringRadius = Math.max(74, Math.min(width, height) * 0.31);
+        draw(0);
+      }
+
+      function update(dt) {
+        if (state.phase === 'paused') return;
+
+        if (state.phase === 'menu') {
+          state.orbAngle = normalizeAngle(state.orbAngle + dt * 1.45);
+          state.trail.push(state.orbAngle);
+          if (state.trail.length > 22) state.trail.shift();
+          return;
+        }
+
+        if (state.hitStop > 0) {
+          state.hitStop = Math.max(0, state.hitStop - dt);
+          return;
+        }
+
+        if (state.phase === 'playing') {
+          if (state.mode === 'timed') {
+            state.timeLeft = Math.max(0, state.timeLeft - dt);
+            const wholeSec = Math.ceil(state.timeLeft);
+            if (wholeSec <= 5 && wholeSec > 0 && wholeSec !== state.lastTickSec) {
+              state.lastTickSec = wholeSec;
+              AudioFX.playTick();
+            }
+            updateLiveHUD();
+            if (state.timeLeft <= 0) {
+              state.timeUpFinished = true;
+              AudioFX.playWin();
+              haptic([30, 40, 50]);
+              addParticles(cx, cy, theme.arc, 55, 1.5);
+              addRipple(theme.arc, 1.75, 7);
+              triggerGameOver('time_up');
+              return;
+            }
+          }
+
+          state.orbAngle = normalizeAngle(state.orbAngle + state.orbDir * state.orbSpeed * dt);
+          if (state.targetDriftSpeed !== 0) {
+            state.targetAngle = normalizeAngle(state.targetAngle + state.targetDriftSpeed * dt);
+          }
+
+          state.trail.push(state.orbAngle);
+          if (state.trail.length > 26) state.trail.shift();
+
+          if (state.feverActive) {
+            state.feverTimer -= dt;
+            state.fever = Math.max(0, (state.feverTimer / 6.0) * 100);
+            if (state.feverTimer <= 0) {
+              state.feverActive = false;
+              state.fever = 0;
+              state.orbSpeed = computeOrbSpeed(state.score, state.snaps, false);
+            }
+            updateLiveHUD();
+          }
+        }
+
+        if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 36);
+        if (state.ringPulse > 0) state.ringPulse = Math.max(0, state.ringPulse - dt * 4.5);
+        if (state.bgFlash > 0) state.bgFlash = Math.max(0, state.bgFlash - dt * 1.8);
+        if (state.missFlash > 0) state.missFlash = Math.max(0, state.missFlash - dt * 2.2);
+
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+          p.life -= p.decay * dt;
+          if (p.life <= 0) state.particles.splice(i, 1);
+        }
+
+        for (let i = state.ripples.length - 1; i >= 0; i--) {
+          const r = state.ripples[i];
+          r.life -= dt * 2.4;
+          r.radius = ringRadius + (r.maxRadius - ringRadius) * (1 - Math.max(0, r.life));
+          if (r.life <= 0) state.ripples.splice(i, 1);
+        }
+
+        for (let i = state.popups.length - 1; i >= 0; i--) {
+          const pop = state.popups[i];
+          pop.y += pop.vy * dt;
+          pop.life -= dt * 1.45;
+          if (pop.life <= 0) state.popups.splice(i, 1);
+        }
+      }
+
+      function draw(time) {
+        const bgGrad = ctx.createRadialGradient(cx, cy, ringRadius * 0.2, cx, cy, Math.max(width, height) * 0.85);
+        bgGrad.addColorStop(0, theme.bgBottom);
+        bgGrad.addColorStop(1, theme.bgTop);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        if (state.feverActive || state.bgFlash > 0) {
+          const alpha = state.feverActive ? 0.11 + Math.sin(time * 0.01) * 0.04 : state.bgFlash * 0.25;
+          const flashGrad = ctx.createRadialGradient(cx, cy, ringRadius * 0.3, cx, cy, ringRadius * 2.2);
+          flashGrad.addColorStop(0, state.feverActive ? theme.fever : theme.arc);
+          flashGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, alpha);
+          ctx.fillStyle = flashGrad;
+          ctx.fillRect(0, 0, width, height);
+          ctx.restore();
+        }
+
+        if (state.missFlash > 0) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, state.missFlash * 0.35);
+          ctx.fillStyle = '#fb7185';
+          ctx.fillRect(0, 0, width, height);
+          ctx.restore();
+        }
+
+        ctx.save();
+        if (state.shake > 0.2) {
+          const sx = (Math.random() - 0.5) * state.shake;
+          const sy = (Math.random() - 0.5) * state.shake;
+          ctx.translate(sx, sy);
+        }
+
+        const r = ringRadius + state.ringPulse * 6;
+        const trackWidth = Math.max(12, ringRadius * 0.11);
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + trackWidth * 1.35, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.lineWidth = state.mode === 'timed' && state.phase === 'playing' ? 4 : 1.5;
+        ctx.stroke();
+
+        if (state.mode === 'timed' && (state.phase === 'playing' || state.phase === 'paused')) {
+          const pct = Math.max(0, Math.min(1, state.timeLeft / state.timedDuration));
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, r + trackWidth * 1.35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+          ctx.strokeStyle = state.timeLeft <= 10 ? '#fb7185' : theme.fever;
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.strokeStyle = theme.track;
+        ctx.lineWidth = trackWidth;
+        ctx.stroke();
+
+        state.ripples.forEach((rip) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, rip.radius, 0, Math.PI * 2);
+          ctx.strokeStyle = rip.color;
+          ctx.globalAlpha = Math.max(0, rip.life * 0.65);
+          ctx.lineWidth = rip.lineWidth * rip.life;
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        const arcColor = state.feverActive ? theme.fever : theme.arc;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, state.targetAngle - state.targetHalfSpan, state.targetAngle + state.targetHalfSpan);
+        ctx.strokeStyle = arcColor;
+        ctx.lineWidth = trackWidth + 4;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = arcColor;
+        ctx.shadowBlur = 18;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, state.targetAngle - state.perfectHalfSpan, state.targetAngle + state.perfectHalfSpan);
+        ctx.strokeStyle = theme.perfect;
+        ctx.lineWidth = trackWidth + 7;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = theme.perfect;
+        ctx.shadowBlur = 22;
+        ctx.stroke();
+        ctx.restore();
+
+        if (state.targetDriftSpeed !== 0 && state.phase === 'playing') {
+          const dirSign = state.targetDriftSpeed > 0 ? 1 : -1;
+          const markerAngle = state.targetAngle + dirSign * (state.targetHalfSpan + 0.16);
+          const mx = cx + Math.cos(markerAngle) * r;
+          const my = cy + Math.sin(markerAngle) * r;
+          ctx.save();
+          ctx.fillStyle = theme.perfect;
+          ctx.beginPath();
+          ctx.arc(mx, my, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        if (state.hasBonus && state.phase === 'playing') {
+          const ba = state.targetAngle + state.bonusOffset;
+          const bx = cx + Math.cos(ba) * (r - trackWidth * 1.25);
+          const by = cy + Math.sin(ba) * (r - trackWidth * 1.25);
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(Math.PI / 4 + time * 0.003);
+          ctx.fillStyle = theme.bonus;
+          ctx.shadowColor = theme.bonus;
+          ctx.shadowBlur = 12;
+          ctx.fillRect(-5, -5, 10, 10);
+          ctx.restore();
+        }
+
+        for (let i = 0; i < state.trail.length; i++) {
+          const tAngle = state.trail[i];
+          const ratio = (i + 1) / state.trail.length;
+          const tx = cx + Math.cos(tAngle) * r;
+          const ty = cy + Math.sin(tAngle) * r;
+          ctx.beginPath();
+          ctx.arc(tx, ty, (trackWidth * 0.45) * ratio, 0, Math.PI * 2);
+          ctx.fillStyle = state.feverActive ? theme.fever : theme.orbGlow;
+          ctx.globalAlpha = ratio * 0.42;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        const orbX = cx + Math.cos(state.orbAngle) * r;
+        const orbY = cy + Math.sin(state.orbAngle) * r;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(orbX, orbY, trackWidth * 0.62, 0, Math.PI * 2);
+        ctx.fillStyle = theme.orb;
+        ctx.shadowColor = state.feverActive ? theme.fever : theme.orbGlow;
+        ctx.shadowBlur = 24;
+        ctx.fill();
+        ctx.restore();
+
+        if (state.phase === 'playing' || state.phase === 'paused') {
+          ctx.save();
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          const scoreFontSize = Math.max(40, Math.min(72, ringRadius * 0.44));
+          ctx.font = `900 ${scoreFontSize}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = state.feverActive ? theme.perfect : '#ffffff';
+          ctx.shadowColor = state.feverActive ? theme.fever : 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = state.feverActive ? 20 : 8;
+          ctx.fillText(String(state.score), cx, cy - 6);
+
+          ctx.shadowBlur = 0;
+          const mult = (1 + Math.floor(state.streak / 5) * 0.5) * (state.feverActive ? 2 : 1);
+          const subText = state.feverActive
+            ? `⚡ ${mult.toFixed(1)}x OVERDRIVE`
+            : state.mode === 'timed'
+            ? `⏱ ${formatClock(state.timeLeft)}`
+            : mult > 1
+            ? `${mult.toFixed(1)}x MULTIPLIER`
+            : state.mode === 'daily'
+            ? `SNAP ${state.snaps + 1} OF ${DAILY_TARGET_COUNT}`
+            : 'TAP INSIDE ARC';
+          ctx.font = `800 ${Math.max(11, Math.min(14, ringRadius * 0.09))}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = state.feverActive
+            ? theme.fever
+            : state.mode === 'timed' && state.timeLeft <= 10
+            ? '#fb7185'
+            : 'rgba(148, 163, 184, 0.9)';
+          ctx.fillText(subText, cx, cy + scoreFontSize * 0.56);
+          ctx.restore();
+        }
+
+        state.particles.forEach((p) => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        state.popups.forEach((pop) => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, pop.life);
+          ctx.font = `900 ${pop.size}px Inter, system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = pop.color;
+          ctx.shadowColor = 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 8;
+          ctx.fillText(pop.text, pop.x, pop.y);
+          ctx.restore();
+        });
+
+        ctx.restore();
+      }
+
+      function loop(now) {
+        if (!lastFrameTime) lastFrameTime = now;
+        const dt = Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000));
+        lastFrameTime = now;
+
+        update(dt);
+        draw(now);
+        rafId = requestAnimationFrame(loop);
+      }
+
+      // ==========================================
+      // EVENT LISTENERS
+      // ==========================================
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (state.phase === 'playing') {
+          handleSnap();
+        }
+      });
+
+      function toggleMute() {
+        AudioFX.muted = !AudioFX.muted;
+        saveStorage('orbitSnap_muted', AudioFX.muted);
+        updateMuteUI();
+        if (!AudioFX.muted) {
+          AudioFX.init();
+          AudioFX.playHit(2, false, false);
+        }
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.code === 'KeyA' || e.key === 'A')) {
+          e.preventDefault();
+          openAdminModal();
+          return;
+        }
+
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') {
+          if (e.code === 'Enter') {
+            if (document.activeElement === adminPinInput) {
+              adminUnlockBtn.click();
+            } else {
+              document.activeElement.blur();
+            }
+          }
+          return;
+        }
+
+        const modalOpen =
+          !themeModal.classList.contains('hidden') ||
+          !leaderboardModal.classList.contains('hidden') ||
+          !adminModal.classList.contains('hidden') ||
+          !badgesModal.classList.contains('hidden');
+
+        if (e.code === 'Escape') {
+          if (!adminModal.classList.contains('hidden')) { adminModal.classList.add('hidden'); return; }
+          if (!themeModal.classList.contains('hidden')) { themeModal.classList.add('hidden'); return; }
+          if (!leaderboardModal.classList.contains('hidden')) { leaderboardModal.classList.add('hidden'); return; }
+          if (!badgesModal.classList.contains('hidden')) { badgesModal.classList.add('hidden'); return; }
+          if (state.phase === 'playing') pauseGame();
+          else if (state.phase === 'paused') resumeGame();
+          return;
+        }
+
+        if (modalOpen) return;
+
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
+          e.preventDefault();
+          if (state.phase === 'playing') {
+            handleSnap();
+          } else if (state.phase === 'menu') {
+            startGame();
+          } else if (state.phase === 'gameover') {
+            if (performance.now() - state.gameOverTime > 380) {
+              startGame();
+            }
+          }
+        } else if (e.code === 'KeyP') {
+          if (state.phase === 'playing') pauseGame();
+          else if (state.phase === 'paused') resumeGame();
+        } else if (e.code === 'KeyM') {
+          toggleMute();
+        }
+      });
+
+      playerNameInput.addEventListener('change', () => updatePlayerName(playerNameInput.value));
+
+      startBtn.addEventListener('click', startGame);
+      modeEndlessBtn.addEventListener('click', () => setMode('endless'));
+      modeTimedBtn.addEventListener('click', () => setMode('timed'));
+      modeDailyBtn.addEventListener('click', () => setMode('daily'));
+
+      durButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setTimedDuration(Number(btn.dataset.sec)));
+      });
+
+      pauseBtn.addEventListener('click', pauseGame);
+      resumeBtn.addEventListener('click', resumeGame);
+      restartFromPauseBtn.addEventListener('click', startGame);
+      menuFromPauseBtn.addEventListener('click', returnToMenu);
+
+      playAgainBtn.addEventListener('click', startGame);
+      shareBtn.addEventListener('click', copyShareCard);
+      goMenuBtn.addEventListener('click', returnToMenu);
+
+      // Leaderboard events
+      leaderboardBtn.addEventListener('click', () => openLeaderboard());
+      startLeaderboardBtn.addEventListener('click', () => openLeaderboard());
+      goLeaderboardBtn.addEventListener('click', () => openLeaderboard(getCurrentCategoryKey()));
+      closeLeaderboardBtn.addEventListener('click', () => leaderboardModal.classList.add('hidden'));
+      leaderboardModal.addEventListener('click', (e) => {
+        if (e.target === leaderboardModal) leaderboardModal.classList.add('hidden');
+      });
+      lbTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          renderLeaderboard(tab.dataset.cat);
+          fetchGlobalCategory(tab.dataset.cat);
+        });
+      });
+      lbSaveNameBtn.addEventListener('click', () => {
+        updatePlayerName(lbNameInput.value);
+        renderLeaderboard(activeLbCategory);
+        showToast(`Player tag saved: ${playerName}`);
+      });
+
+      // Secret 5-tap trigger on Leaderboard header for Owner Admin Reset
+      lbTitleTrigger.addEventListener('click', () => {
+        adminTapCount += 1;
+        clearTimeout(adminTapTimer);
+        if (adminTapCount >= 5) {
+          adminTapCount = 0;
+          openAdminModal();
+          return;
+        }
+        adminTapTimer = setTimeout(() => { adminTapCount = 0; }, 1600);
+      });
+
+      // Admin Modal events (server-verified PIN when deployed on Vercel)
+      closeAdminBtn.addEventListener('click', () => adminModal.classList.add('hidden'));
+      adminModal.addEventListener('click', (e) => {
+        if (e.target === adminModal) adminModal.classList.add('hidden');
+      });
+      adminUnlockBtn.addEventListener('click', async () => {
+        const pin = adminPinInput.value.trim();
+        if (!pin) return;
+        adminUnlockBtn.textContent = 'VERIFYING...';
+        const res = await verifyAdminPinRemote(pin);
+        adminUnlockBtn.textContent = 'UNLOCK ADMIN';
+        if (res.ok) {
+          verifiedAdminPin = pin;
+          adminPinError.classList.add('hidden');
+          adminPinGate.classList.add('hidden');
+          adminActions.classList.remove('hidden');
+          adminActions.classList.add('flex');
+        } else {
+          adminPinError.classList.remove('hidden');
+          adminPinInput.value = '';
+          adminPinInput.focus();
+        }
+      });
+      adminResetCurrentBtn.addEventListener('click', async () => {
+        leaderboards[activeLbCategory] = [];
+        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        await resetGlobalBoard(activeLbCategory, verifiedAdminPin);
+        adminModal.classList.add('hidden');
+        renderLeaderboard(activeLbCategory);
+        showToast(`Admin reset: ${getCategoryDisplayName(activeLbCategory)} cleared`);
+      });
+      adminResetAllBtn.addEventListener('click', async () => {
+        leaderboards = createEmptyLeaderboards();
+        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        await resetGlobalBoard('', verifiedAdminPin);
+        adminModal.classList.add('hidden');
+        renderLeaderboard(activeLbCategory);
+        showToast('Admin reset: All leaderboards cleared');
+      });
+
+      // Achievements modal events
+      badgesBtn.addEventListener('click', () => {
+        if (state.phase === 'playing') pauseGame();
+        renderBadges();
+        badgesModal.classList.remove('hidden');
+      });
+      closeBadgesBtn.addEventListener('click', () => badgesModal.classList.add('hidden'));
+      badgesModal.addEventListener('click', (e) => {
+        if (e.target === badgesModal) badgesModal.classList.add('hidden');
+      });
+
+      muteBtn.addEventListener('click', toggleMute);
+
+      themeBtn.addEventListener('click', () => {
+        if (state.phase === 'playing') pauseGame();
+        themeModal.classList.remove('hidden');
+      });
+      closeThemeBtn.addEventListener('click', () => themeModal.classList.add('hidden'));
+      themeModal.addEventListener('click', (e) => {
+        if (e.target === themeModal) themeModal.classList.add('hidden');
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+
+      // ==========================================
+      // BOOTSTRAP ON LOAD
+      // ==========================================
+      window.addEventListener('load', () => {
+        updateMuteUI();
+        applyTheme(currentThemeId);
+        setTimedDuration(30);
+        setMode('endless');
+        resizeCanvas();
+        fetchGlobalCategory('endless');
+        if (rafId) cancelAnimationFrame(rafId);
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      });
+    })();
+  </script>
+</body>
+</html>
