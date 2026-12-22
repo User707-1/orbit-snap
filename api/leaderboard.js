@@ -1,7 +1,9 @@
-// Zero-dependency Vercel Serverless API for ORBIT SNAP Global Leaderboard
-// Powered by Upstash Redis (connect via Vercel Storage -> Upstash Redis)
+// Zero-dependency Vercel Serverless API for ORBIT SNAP Global Top 15 Leaderboard
+// Keys each entry by unique per-browser playerId so renaming updates in-place with zero duplicates.
 
-const VALID_CATEGORIES = new Set(['endless', 'timed_30', 'timed_60', 'timed_120', 'daily']);
+const VALID_CATEGORIES = ['endless', 'timed_30', 'timed_60', 'timed_120', 'daily'];
+const VALID_SET = new Set(VALID_CATEGORIES);
+const TOP_LIMIT = 15;
 
 function getRedisConfig() {
   const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
@@ -30,18 +32,26 @@ async function redisCmd(args) {
   return data.result;
 }
 
-function normalizePlayerKey(name) {
-  return String(name || 'You').trim().toLowerCase().slice(0, 16) || 'you';
+function sanitizePlayerId(raw) {
+  return String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
 }
 
 function parseHashToSortedList(flat) {
   const rows = [];
   if (Array.isArray(flat)) {
-    for (let i = 1; i < flat.length; i += 2) {
+    for (let i = 0; i < flat.length; i += 2) {
+      const fieldKey = flat[i];
+      const rawVal = flat[i + 1];
       try {
-        const obj = JSON.parse(flat[i]);
+        const obj = JSON.parse(rawVal);
         if (obj && typeof obj.score === 'number') {
-          rows.push(obj);
+          rows.push({
+            playerId: obj.playerId || fieldKey,
+            name: String(obj.name || 'Player').trim().slice(0, 16),
+            score: obj.score,
+            snaps: obj.snaps || 0,
+            maxStreak: obj.maxStreak || 0
+          });
         }
       } catch (e) {
         // Skip malformed entries
@@ -60,23 +70,23 @@ module.exports = async function handler(req, res) {
   if (!url || !token) {
     return res.status(503).json({
       ok: false,
-      error: 'Global leaderboard database not connected yet. Connect Upstash Redis in Vercel Storage.'
+      error: 'Global leaderboard database not connected yet.'
     });
   }
 
   try {
-    // GET /api/leaderboard?category=endless
+    // GET /api/leaderboard?category=endless -> Top 15
     if (req.method === 'GET') {
       const cat = String((req.query && req.query.category) || 'endless');
-      if (!VALID_CATEGORIES.has(cat)) {
+      if (!VALID_SET.has(cat)) {
         return res.status(400).json({ ok: false, error: 'Invalid category' });
       }
       const flat = await redisCmd(['HGETALL', `orbit_snap:lb:${cat}`]);
-      const entries = parseHashToSortedList(flat).slice(0, 50);
+      const entries = parseHashToSortedList(flat).slice(0, TOP_LIMIT);
       return res.status(200).json({ ok: true, category: cat, entries });
     }
 
-    // POST /api/leaderboard (submit score OR verify admin PIN)
+    // POST /api/leaderboard (verify_pin | rename | submit score)
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
 
@@ -88,12 +98,37 @@ module.exports = async function handler(req, res) {
         return res.status(401).json({ ok: false, error: 'Invalid Admin PIN' });
       }
 
+      if (body.action === 'rename') {
+        const pid = sanitizePlayerId(body.playerId);
+        const newName = String(body.name || '').trim().slice(0, 16);
+        if (!pid || !newName) {
+          return res.status(400).json({ ok: false, error: 'Missing playerId or name' });
+        }
+        // Update this device's name in-place across all 5 categories
+        for (const cat of VALID_CATEGORIES) {
+          const key = `orbit_snap:lb:${cat}`;
+          const existingRaw = await redisCmd(['HGET', key, pid]);
+          if (existingRaw) {
+            try {
+              const existing = JSON.parse(existingRaw);
+              existing.name = newName;
+              existing.playerId = pid;
+              await redisCmd(['HSET', key, pid, JSON.stringify(existing)]);
+            } catch (e) {
+              // Ignore malformed record
+            }
+          }
+        }
+        return res.status(200).json({ ok: true, name: newName });
+      }
+
       const cat = String(body.category || 'endless');
-      if (!VALID_CATEGORIES.has(cat)) {
+      if (!VALID_SET.has(cat)) {
         return res.status(400).json({ ok: false, error: 'Invalid category' });
       }
 
-      const name = String(body.name || 'You').trim().slice(0, 16) || 'You';
+      const name = String(body.name || 'Player').trim().slice(0, 16) || 'Player';
+      const pid = sanitizePlayerId(body.playerId) || name.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       const score = Math.max(0, Math.min(1000000, Math.floor(Number(body.score) || 0)));
       const snaps = Math.max(0, Math.min(10000, Math.floor(Number(body.snaps) || 0)));
       const maxStreak = Math.max(0, Math.min(10000, Math.floor(Number(body.maxStreak) || 0)));
@@ -103,8 +138,7 @@ module.exports = async function handler(req, res) {
       }
 
       const key = `orbit_snap:lb:${cat}`;
-      const field = normalizePlayerKey(name);
-      const existingRaw = await redisCmd(['HGET', key, field]);
+      const existingRaw = await redisCmd(['HGET', key, pid]);
       let existing = null;
       if (existingRaw) {
         try { existing = JSON.parse(existingRaw); } catch (e) { existing = null; }
@@ -112,21 +146,26 @@ module.exports = async function handler(req, res) {
 
       let improved = false;
       if (!existing || score > existing.score || (score === existing.score && snaps > (existing.snaps || 0))) {
-        const record = { name, score, snaps, maxStreak, updatedAt: Date.now() };
-        await redisCmd(['HSET', key, field, JSON.stringify(record)]);
+        const record = { playerId: pid, name, score, snaps, maxStreak, updatedAt: Date.now() };
+        await redisCmd(['HSET', key, pid, JSON.stringify(record)]);
         improved = true;
+      } else if (existing.name !== name) {
+        // Keep best score, sync updated player name
+        existing.name = name;
+        existing.playerId = pid;
+        await redisCmd(['HSET', key, pid, JSON.stringify(existing)]);
       }
 
       const flat = await redisCmd(['HGETALL', key]);
-      const entries = parseHashToSortedList(flat);
-      const rankIdx = entries.findIndex((r) => normalizePlayerKey(r.name) === field);
+      const allEntries = parseHashToSortedList(flat);
+      const rankIdx = allEntries.findIndex((r) => r.playerId === pid);
 
       return res.status(200).json({
         ok: true,
         improved,
         rank: rankIdx >= 0 ? rankIdx + 1 : null,
-        bestScore: rankIdx >= 0 ? entries[rankIdx].score : score,
-        entries: entries.slice(0, 50)
+        bestScore: rankIdx >= 0 ? allEntries[rankIdx].score : score,
+        entries: allEntries.slice(0, TOP_LIMIT)
       });
     }
 
@@ -138,13 +177,13 @@ module.exports = async function handler(req, res) {
       }
 
       if (req.query && req.query.all === '1') {
-        const keys = Array.from(VALID_CATEGORIES).map((c) => `orbit_snap:lb:${c}`);
+        const keys = VALID_CATEGORIES.map((c) => `orbit_snap:lb:${c}`);
         await redisCmd(['DEL', ...keys]);
         return res.status(200).json({ ok: true, cleared: 'all' });
       }
 
       const cat = String((req.query && req.query.category) || 'endless');
-      if (!VALID_CATEGORIES.has(cat)) {
+      if (!VALID_SET.has(cat)) {
         return res.status(400).json({ ok: false, error: 'Invalid category' });
       }
       await redisCmd(['DEL', `orbit_snap:lb:${cat}`]);

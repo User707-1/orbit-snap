@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#070913" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="ORBIT SNAP — A fast-paced one-tap reflex arcade web game with Endless, Timed Blitz (30s/1m/2m), Daily Challenge, and Global Leaderboard." />
+  <meta name="description" content="ORBIT SNAP — A fast-paced one-tap reflex arcade web game with Endless, Timed Blitz (30s/1m/2m), Daily Challenge, and Global Top 15 Leaderboard." />
   <meta property="og:title" content="ORBIT SNAP — Reflex Arcade" />
-  <meta property="og:description" content="Tap inside the glowing arc, hit Perfect combos, trigger 2x Fever Overdrive, and climb the global leaderboard." />
+  <meta property="og:description" content="Tap inside the glowing arc, hit Perfect combos, trigger 2x Fever Overdrive, and climb the global Top 15 leaderboard." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23070b18'/><circle cx='32' cy='32' r='20' fill='none' stroke='%2322d3ee' stroke-width='6'/><circle cx='52' cy='32' r='6' fill='%23fbbf24'/></svg>" />
   <title>ORBIT SNAP — Reflex Arcade</title>
@@ -340,8 +340,8 @@
         <div id="lbTitleTrigger" class="flex items-center gap-2 cursor-pointer" title="Leaderboard">
           <span class="text-lg">🏆</span>
           <div>
-            <h3 class="font-black text-base text-white tracking-wide leading-tight">LEADERBOARD</h3>
-            <div id="lbSyncStatus" class="text-[10px] font-semibold text-slate-400">Best score per player</div>
+            <h3 class="font-black text-base text-white tracking-wide leading-tight">TOP 15 LEADERBOARD</h3>
+            <div id="lbSyncStatus" class="text-[10px] font-semibold text-slate-400">One best score per device</div>
           </div>
         </div>
         <button id="closeLeaderboardBtn" type="button" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition" aria-label="Close Leaderboard">
@@ -361,7 +361,7 @@
       <!-- Rows -->
       <div id="lbList" class="flex-1 overflow-y-auto thin-scroll space-y-1.5 pr-1 min-h-[210px]"></div>
 
-      <!-- Player Tag Quick Edit Footer -->
+      <!-- Player Tag Quick Edit Footer (Updates existing leaderboard entries live!) -->
       <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 flex-1 bg-slate-900/80 border border-white/10 rounded-xl px-2.5 py-1.5">
           <span class="text-[10px] font-bold text-slate-400 uppercase shrink-0">YOUR TAG</span>
@@ -456,9 +456,8 @@
     (function () {
       'use strict';
 
-      // Fallback local PIN only used when running offline without Vercel /api/leaderboard.
-      // On Vercel, set ADMIN_PIN in Project Settings -> Environment Variables (never exposed to users!).
       const LOCAL_FALLBACK_PIN = '2468';
+      const MAX_LEADERBOARD_ROWS = 15;
 
       // ==========================================
       // THEMES
@@ -578,6 +577,32 @@
         } catch (e) {
           // Ignore unsupported haptics
         }
+      }
+
+      // ==========================================
+      // PERMANENT BROWSER PLAYER ID & RANDOM DEFAULT NAME
+      // ==========================================
+      function generatePlayerId() {
+        const randPart = Math.random().toString(36).slice(2, 10);
+        const timePart = Date.now().toString(36);
+        return `p_${timePart}_${randPart}`;
+      }
+
+      function generateDefaultPlayerName() {
+        const num = Math.floor(10 + Math.random() * 990);
+        return `Player ${num}`;
+      }
+
+      let playerId = loadStorage('orbitSnap_playerId', '');
+      if (!playerId || typeof playerId !== 'string') {
+        playerId = generatePlayerId();
+        saveStorage('orbitSnap_playerId', playerId);
+      }
+
+      let playerName = loadStorage('orbitSnap_playerName', '');
+      if (!playerName || typeof playerName !== 'string' || playerName.trim().toLowerCase() === 'you') {
+        playerName = generateDefaultPlayerName();
+        saveStorage('orbitSnap_playerName', playerName);
       }
 
       // ==========================================
@@ -833,7 +858,7 @@
       const toastEl = document.getElementById('toast');
 
       // ==========================================
-      // GAME STATE & DEDUPED LEADERBOARD
+      // GAME STATE & ONE-PER-DEVICE LEADERBOARD
       // ==========================================
       const DAILY_TARGET_COUNT = 25;
       const BASE_ORB_SPEED = 2.25;
@@ -844,8 +869,6 @@
       if (!THEMES[currentThemeId]) currentThemeId = 'cyber';
       let theme = THEMES[currentThemeId];
 
-      let playerName = loadStorage('orbitSnap_playerName', 'You');
-      if (!playerName || typeof playerName !== 'string') playerName = 'You';
       playerNameInput.value = playerName;
       lbNameInput.value = playerName;
 
@@ -858,31 +881,36 @@
       let bestDailyMap = loadStorage('orbitSnap_bestDailyMap_v3', {});
       let bestDaily = bestDailyMap[dailyInfo.key] || 0;
 
-      function dedupeRows(rows) {
-        const bestByPlayer = new Map();
+      // Deduplicate by playerId (1 entry per device/browser per category)
+      function dedupeRowsByPlayerId(rows) {
+        const bestById = new Map();
         (rows || []).forEach((r) => {
           if (!r || typeof r.score !== 'number') return;
-          const key = String(r.name || 'You').trim().toLowerCase();
-          const prev = bestByPlayer.get(key);
+          const idKey = String(r.playerId || r.name || '').trim().toLowerCase();
+          if (!idKey) return;
+          const prev = bestById.get(idKey);
           if (!prev || r.score > prev.score || (r.score === prev.score && (r.snaps || 0) > (prev.snaps || 0))) {
-            bestByPlayer.set(key, {
-              name: String(r.name || 'You').trim().slice(0, 16),
+            bestById.set(idKey, {
+              playerId: r.playerId || idKey,
+              name: String(r.name || 'Player').trim().slice(0, 16),
               score: r.score,
               snaps: r.snaps || 0,
               maxStreak: r.maxStreak || 0
             });
           }
         });
-        return Array.from(bestByPlayer.values()).sort((a, b) => b.score - a.score || b.snaps - a.snaps);
+        return Array.from(bestById.values())
+          .sort((a, b) => b.score - a.score || b.snaps - a.snaps)
+          .slice(0, MAX_LEADERBOARD_ROWS);
       }
 
-      let leaderboards = loadStorage('orbitSnap_leaderboards_v3', null);
+      let leaderboards = loadStorage('orbitSnap_leaderboards_v4', null);
       if (!leaderboards || typeof leaderboards !== 'object') {
         leaderboards = createEmptyLeaderboards();
-        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        saveStorage('orbitSnap_leaderboards_v4', leaderboards);
       } else {
         Object.keys(createEmptyLeaderboards()).forEach((cat) => {
-          leaderboards[cat] = dedupeRows(Array.isArray(leaderboards[cat]) ? leaderboards[cat] : []);
+          leaderboards[cat] = dedupeRowsByPlayerId(Array.isArray(leaderboards[cat]) ? leaderboards[cat] : []);
         });
       }
 
@@ -1018,8 +1046,8 @@
           const data = await res.json();
           if (data && Array.isArray(data.entries)) {
             globalApiConnected = true;
-            leaderboards[cat] = dedupeRows(data.entries).slice(0, 50);
-            saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+            leaderboards[cat] = dedupeRowsByPlayerId(data.entries);
+            saveStorage('orbitSnap_leaderboards_v4', leaderboards);
             if (!leaderboardModal.classList.contains('hidden') && activeLbCategory === cat) {
               renderLeaderboard(cat);
             }
@@ -1042,8 +1070,8 @@
           if (data && data.ok) {
             globalApiConnected = true;
             if (Array.isArray(data.entries)) {
-              leaderboards[cat] = dedupeRows(data.entries).slice(0, 50);
-              saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+              leaderboards[cat] = dedupeRowsByPlayerId(data.entries);
+              saveStorage('orbitSnap_leaderboards_v4', leaderboards);
             }
             return data;
           }
@@ -1051,6 +1079,24 @@
           // Graceful fallback to local leaderboard
         }
         return null;
+      }
+
+      async function syncGlobalRename(newName) {
+        if (!canUseGlobalApi()) return false;
+        try {
+          const res = await fetch('/api/leaderboard', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'rename', playerId, name: newName })
+          });
+          if (res.ok) {
+            globalApiConnected = true;
+            return true;
+          }
+        } catch (e) {
+          // Ignore network error gracefully
+        }
+        return false;
       }
 
       async function verifyAdminPinRemote(pin) {
@@ -1140,12 +1186,28 @@
         });
       }
 
-      function updatePlayerName(newVal) {
-        const cleaned = (newVal || '').trim().slice(0, 16) || 'You';
+      async function updatePlayerName(newVal, syncRemote = false) {
+        const cleaned = (newVal || '').trim().slice(0, 16) || playerName;
+        const changed = cleaned !== playerName;
         playerName = cleaned;
         playerNameInput.value = playerName;
         lbNameInput.value = playerName;
         saveStorage('orbitSnap_playerName', playerName);
+
+        // Immediately rename this device's existing entries across all local categories
+        Object.keys(leaderboards).forEach((cat) => {
+          (leaderboards[cat] || []).forEach((row) => {
+            if (row.playerId === playerId) {
+              row.name = playerName;
+            }
+          });
+        });
+        saveStorage('orbitSnap_leaderboards_v4', leaderboards);
+
+        if (syncRemote && changed) {
+          await syncGlobalRename(playerName);
+          await fetchGlobalCategory(activeLbCategory);
+        }
       }
 
       function updateMuteUI() {
@@ -1205,12 +1267,11 @@
       }
 
       // ==========================================
-      // LEADERBOARD LOGIC (1 BEST ENTRY PER PLAYER)
+      // LEADERBOARD LOGIC (1 BEST ENTRY PER DEVICE, TOP 15)
       // ==========================================
       function recordLocalLeaderboardEntry(cat, entry) {
         if (!leaderboards[cat]) leaderboards[cat] = [];
-        const targetKey = entry.name.trim().toLowerCase();
-        const existingIdx = leaderboards[cat].findIndex((r) => r.name.trim().toLowerCase() === targetKey);
+        const existingIdx = leaderboards[cat].findIndex((r) => r.playerId === entry.playerId);
 
         let improved = false;
         if (existingIdx >= 0) {
@@ -1218,16 +1279,19 @@
           if (entry.score > prev.score || (entry.score === prev.score && entry.snaps > prev.snaps)) {
             leaderboards[cat][existingIdx] = entry;
             improved = true;
+          } else {
+            // Keep existing best score, but sync latest player name
+            leaderboards[cat][existingIdx].name = entry.name;
           }
         } else {
           leaderboards[cat].push(entry);
           improved = true;
         }
 
-        leaderboards[cat] = dedupeRows(leaderboards[cat]).slice(0, 50);
-        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        leaderboards[cat] = dedupeRowsByPlayerId(leaderboards[cat]);
+        saveStorage('orbitSnap_leaderboards_v4', leaderboards);
 
-        const rankIdx = leaderboards[cat].findIndex((r) => r.name.trim().toLowerCase() === targetKey);
+        const rankIdx = leaderboards[cat].findIndex((r) => r.playerId === entry.playerId);
         return {
           rank: rankIdx >= 0 ? rankIdx + 1 : null,
           bestScore: rankIdx >= 0 ? leaderboards[cat][rankIdx].score : entry.score,
@@ -1238,8 +1302,8 @@
       function renderLeaderboard(cat) {
         activeLbCategory = cat || activeLbCategory || 'endless';
         lbSyncStatus.textContent = globalApiConnected
-          ? '🌐 Global Live Board • Best per player'
-          : 'Best score per player';
+          ? '🌐 Global Live Board • Top 15'
+          : 'One best score per device • Top 15';
 
         lbTabs.forEach((tab) => {
           const isAct = tab.dataset.cat === activeLbCategory;
@@ -1250,7 +1314,7 @@
           }`;
         });
 
-        const rows = (leaderboards[activeLbCategory] || []).slice(0, 25);
+        const rows = (leaderboards[activeLbCategory] || []).slice(0, MAX_LEADERBOARD_ROWS);
         lbList.innerHTML = '';
 
         if (rows.length === 0) {
@@ -1264,10 +1328,9 @@
           return;
         }
 
-        const myKey = playerName.trim().toLowerCase();
         rows.forEach((row, idx) => {
           const rank = idx + 1;
-          const isMe = row.name.trim().toLowerCase() === myKey;
+          const isMe = row.playerId === playerId;
           const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
           const div = document.createElement('div');
           div.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
@@ -1434,7 +1497,7 @@
       }
 
       function startGame() {
-        updatePlayerName(playerNameInput.value);
+        updatePlayerName(playerNameInput.value, true);
         AudioFX.init();
         const cat = getCurrentCategoryKey();
         state.phase = 'playing';
@@ -1681,6 +1744,7 @@
         updateBestUI();
 
         const runEntry = {
+          playerId,
           name: playerName,
           score: state.score,
           snaps: state.snaps,
@@ -1690,12 +1754,15 @@
         let boardInfo = null;
         if (state.score > 0) {
           boardInfo = recordLocalLeaderboardEntry(cat, runEntry);
-          // Sync with global Vercel API in the background and refresh rank text if connected
           submitGlobalScore(cat, runEntry).then((remote) => {
-            if (remote && remote.rank && state.phase === 'gameover') {
-              goBoardRank.textContent = remote.improved
-                ? `🌐 Global #${remote.rank} on ${getCategoryDisplayName(cat)} Board (Best updated!)`
-                : `🌐 Global #${remote.rank} on ${getCategoryDisplayName(cat)} Board (Your best: ${remote.bestScore.toLocaleString()})`;
+            if (remote && state.phase === 'gameover') {
+              if (remote.rank && remote.rank <= MAX_LEADERBOARD_ROWS) {
+                goBoardRank.textContent = remote.improved
+                  ? `🌐 Global #${remote.rank} on Top 15 ${getCategoryDisplayName(cat)} Board!`
+                  : `🌐 Global #${remote.rank} on ${getCategoryDisplayName(cat)} Board (Best: ${remote.bestScore.toLocaleString()})`;
+              } else if (remote.rank) {
+                goBoardRank.textContent = `🌐 Global Rank #${remote.rank} (Top 15 shown on board)`;
+              }
               goBoardRank.classList.remove('hidden');
             }
           });
@@ -2152,6 +2219,8 @@
           if (e.code === 'Enter') {
             if (document.activeElement === adminPinInput) {
               adminUnlockBtn.click();
+            } else if (document.activeElement === lbNameInput) {
+              lbSaveNameBtn.click();
             } else {
               document.activeElement.blur();
             }
@@ -2196,7 +2265,7 @@
         }
       });
 
-      playerNameInput.addEventListener('change', () => updatePlayerName(playerNameInput.value));
+      playerNameInput.addEventListener('change', () => updatePlayerName(playerNameInput.value, true));
 
       startBtn.addEventListener('click', startGame);
       modeEndlessBtn.addEventListener('click', () => setMode('endless'));
@@ -2230,10 +2299,12 @@
           fetchGlobalCategory(tab.dataset.cat);
         });
       });
-      lbSaveNameBtn.addEventListener('click', () => {
-        updatePlayerName(lbNameInput.value);
+      lbSaveNameBtn.addEventListener('click', async () => {
+        lbSaveNameBtn.textContent = '...';
+        await updatePlayerName(lbNameInput.value, true);
+        lbSaveNameBtn.textContent = 'SAVE';
         renderLeaderboard(activeLbCategory);
-        showToast(`Player tag saved: ${playerName}`);
+        showToast(`Tag updated on leaderboard: ${playerName}`);
       });
 
       // Secret 5-tap trigger on Leaderboard header for Owner Admin Reset
@@ -2248,7 +2319,7 @@
         adminTapTimer = setTimeout(() => { adminTapCount = 0; }, 1600);
       });
 
-      // Admin Modal events (server-verified PIN when deployed on Vercel)
+      // Admin Modal events
       closeAdminBtn.addEventListener('click', () => adminModal.classList.add('hidden'));
       adminModal.addEventListener('click', (e) => {
         if (e.target === adminModal) adminModal.classList.add('hidden');
@@ -2273,7 +2344,7 @@
       });
       adminResetCurrentBtn.addEventListener('click', async () => {
         leaderboards[activeLbCategory] = [];
-        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        saveStorage('orbitSnap_leaderboards_v4', leaderboards);
         await resetGlobalBoard(activeLbCategory, verifiedAdminPin);
         adminModal.classList.add('hidden');
         renderLeaderboard(activeLbCategory);
@@ -2281,7 +2352,7 @@
       });
       adminResetAllBtn.addEventListener('click', async () => {
         leaderboards = createEmptyLeaderboards();
-        saveStorage('orbitSnap_leaderboards_v3', leaderboards);
+        saveStorage('orbitSnap_leaderboards_v4', leaderboards);
         await resetGlobalBoard('', verifiedAdminPin);
         adminModal.classList.add('hidden');
         renderLeaderboard(activeLbCategory);
